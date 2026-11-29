@@ -44,6 +44,9 @@ internal fun CatalogScreen(
     controllerKeyboard: Boolean = false,
     open: (Game) -> Unit,
     onOpenDownloads: () -> Unit = {},
+    remoteTextInputRequest: RemoteTextInputRequest? = null,
+    consumeRemoteTextInput: (Int) -> Unit = {},
+    onRemoteTextEntryChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val screenSettings by settingsRepository.settings.collectAsState(
@@ -272,6 +275,20 @@ internal fun CatalogScreen(
         filters.query = query
     }
 
+    SideEffect { onRemoteTextEntryChanged(showControllerSearchKeyboard) }
+    DisposableEffect(onRemoteTextEntryChanged) {
+        onDispose { onRemoteTextEntryChanged(false) }
+    }
+    LaunchedEffect(remoteTextInputRequest?.id, showControllerSearchKeyboard) {
+        val request = remoteTextInputRequest ?: return@LaunchedEffect
+        if (!showControllerSearchKeyboard) return@LaunchedEffect
+        updateQuery(
+            if (request.backspace) filters.query.dropLastCodePoint()
+            else filters.query + request.text
+        )
+        consumeRemoteTextInput(request.id)
+    }
+
     fun useSearchSuggestion(query: String, sourceId: String) {
         val source = configuredSources.firstOrNull {
             it.type == GameSourceProviderType.VIMM_LAIR && it.id == sourceId
@@ -366,4 +383,9 @@ internal fun CatalogScreen(
         configuredResultReturnFocusKey = configuredResultFocusKey
             .takeIf { restoreConfiguredResultFocus },
     )
+}
+
+private fun String.dropLastCodePoint(): String {
+    val count = codePointCount(0, length)
+    return if (count == 0) this else substring(0, offsetByCodePoints(0, count - 1))
 }

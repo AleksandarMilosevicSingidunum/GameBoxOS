@@ -1,0 +1,131 @@
+diff --git a/app/src/gamebox/java/com/gamebox/os/ui/GameBoxApp.kt b/app/src/gamebox/java/com/gamebox/os/ui/GameBoxApp.kt
+index 44de30b..d7d7aa8 100644
+--- a/app/src/gamebox/java/com/gamebox/os/ui/GameBoxApp.kt
++++ b/app/src/gamebox/java/com/gamebox/os/ui/GameBoxApp.kt
+@@ -31,7 +31,6 @@ import androidx.lifecycle.Lifecycle
+ import androidx.lifecycle.LifecycleEventObserver
+ import androidx.lifecycle.LifecycleOwner
+ import android.view.KeyEvent
+-import android.media.AudioManager
+ import android.view.InputDevice
+ import android.view.MotionEvent
+ import com.gamebox.os.data.AppContainer
+@@ -151,21 +150,9 @@ fun GameBoxApp(
+         remoteCommands.collect { command ->
+             when (command) {
+                 is com.gamebox.os.companion.CompanionRemoteCommand.Key -> {
+-                    val audio = context.getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager
+-                    when (command.keyCode) {
+-                        KeyEvent.KEYCODE_VOLUME_UP -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+-                        KeyEvent.KEYCODE_VOLUME_DOWN -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+-                        KeyEvent.KEYCODE_VOLUME_MUTE -> audio.adjustStreamVolume(
+-                            AudioManager.STREAM_MUSIC,
+-                            if (audio.isStreamMute(AudioManager.STREAM_MUSIC)) AudioManager.ADJUST_UNMUTE else AudioManager.ADJUST_MUTE,
+-                            AudioManager.FLAG_SHOW_UI,
+-                        )
+-                        else -> {
+-                            val now = android.os.SystemClock.uptimeMillis()
+-                            remoteInputView.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, command.keyCode, 0))
+-                            remoteInputView.dispatchKeyEvent(KeyEvent(now, android.os.SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, command.keyCode, 0))
+-                        }
+-                    }
++                    val now = android.os.SystemClock.uptimeMillis()
++                    remoteInputView.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, command.keyCode, 0))
++                    remoteInputView.dispatchKeyEvent(KeyEvent(now, android.os.SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, command.keyCode, 0))
+                 }
+                 com.gamebox.os.companion.CompanionRemoteCommand.Back -> {
+                     val now = android.os.SystemClock.uptimeMillis()
+@@ -328,17 +315,19 @@ fun GameBoxApp(
+                     bottom = if (compact) 10.dp else 14.dp,
+                 )
+         ) {
+-            TopNav(
+-                selected = destination,
+-                compact = compact,
+-                downloadActivityCount = downloadActivityCount,
+-                onSelect = ::openDestination,
+-                onSearch = {
+-                    focusStoreSearchOnEnter = true
+-                    openDestination(Destination.STORE)
+-                },
+-                selectedFocusRequester = selectedTabFocusRequester,
+-            )
++            if (onDestinationSelected == null) {
++                TopNav(
++                    selected = destination,
++                    compact = compact,
++                    downloadActivityCount = downloadActivityCount,
++                    onSelect = ::openDestination,
++                    onSearch = {
++                        focusStoreSearchOnEnter = true
++                        openDestination(Destination.STORE)
++                    },
++                    selectedFocusRequester = selectedTabFocusRequester,
++                )
++            }
+             SessionRecoveryBanner(gameLaunchController)
+             Spacer(Modifier.height(if (compact) 14.dp else 12.dp))
+ 
+diff --git a/app/src/gamebox/java/com/gamebox/os/ui/StoreCatalogScreen.kt b/app/src/gamebox/java/com/gamebox/os/ui/StoreCatalogScreen.kt
+index e0cad20..189ff1d 100644
+--- a/app/src/gamebox/java/com/gamebox/os/ui/StoreCatalogScreen.kt
++++ b/app/src/gamebox/java/com/gamebox/os/ui/StoreCatalogScreen.kt
+@@ -283,7 +283,7 @@ internal fun CatalogScreen(
+         val request = remoteTextInputRequest ?: return@LaunchedEffect
+         if (!showControllerSearchKeyboard) return@LaunchedEffect
+         updateQuery(
+-            if (request.backspace) filters.query.dropLast(1)
++            if (request.backspace) filters.query.dropLastCodePoint()
+             else filters.query + request.text
+         )
+         consumeRemoteTextInput(request.id)
+@@ -384,3 +384,8 @@ internal fun CatalogScreen(
+             .takeIf { restoreConfiguredResultFocus },
+     )
+ }
++
++private fun String.dropLastCodePoint(): String {
++    val count = codePointCount(0, length)
++    return if (count == 0) this else substring(0, offsetByCodePoints(0, count - 1))
++}
+diff --git a/app/src/main/java/com/nuvio/tv/ui/navigation/NuvioNavHost.kt b/app/src/main/java/com/nuvio/tv/ui/navigation/NuvioNavHost.kt
+index 050d45a..68267eb 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/navigation/NuvioNavHost.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/navigation/NuvioNavHost.kt
+@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.navigation
+ 
+ import android.media.AudioManager
+ import android.os.SystemClock
++import android.view.KeyCharacterMap
+ import android.view.KeyEvent
+ import androidx.activity.ComponentActivity
+ import androidx.compose.runtime.DisposableEffect
+@@ -126,12 +127,15 @@ fun NuvioNavHost(
+     val lifecycleOwner = LocalLifecycleOwner.current
+     val remoteView = LocalView.current
+     val context = LocalContext.current
+-    DisposableEffect(remoteOwner, lifecycleOwner) {
++    val remoteBackStackEntry by navController.currentBackStackEntryAsState()
++    val remoteTextEntryAvailable = remoteBackStackEntry?.destination?.route in
++        setOf(Screen.Search.route, Screen.Discover.route)
++    DisposableEffect(remoteOwner, lifecycleOwner, remoteTextEntryAvailable) {
+         fun updateRemoteState() {
+             CompanionRemoteCommandBus.setHostState(
+                 remoteOwner,
+                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+-                textEntryAvailable = false,
++                textEntryAvailable = remoteTextEntryAvailable,
+             )
+         }
+         val observer = LifecycleEventObserver { _, _ -> updateRemoteState() }
+@@ -156,7 +160,9 @@ fun NuvioNavHost(
+                     ?: dispatchRemoteKey(KeyEvent.KEYCODE_BACK)
+                 CompanionRemoteCommand.Home -> navController.navigate(Screen.Home.route) { launchSingleTop = true }
+                 CompanionRemoteCommand.GameBox -> navController.navigate(Screen.Gaming.route) { launchSingleTop = true }
+-                is CompanionRemoteCommand.Text, CompanionRemoteCommand.Backspace -> Unit
++                is CompanionRemoteCommand.Text -> KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
++                    .getEvents(command.value.toCharArray())?.forEach(remoteView::dispatchKeyEvent)
++                CompanionRemoteCommand.Backspace -> dispatchRemoteKey(KeyEvent.KEYCODE_DEL)
+                 else -> Unit
+             }
+         }

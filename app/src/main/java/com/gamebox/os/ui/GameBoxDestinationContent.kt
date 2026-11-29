@@ -22,12 +22,18 @@ internal data class GameBoxRouteState(
     val hostDisplayId: Int?,
     val externalDisplay: Boolean,
     val hostWindowHasFocus: Boolean,
+    val remoteTextInputRequest: RemoteTextInputRequest?,
     val homeDownloadActivity: HomeDownloadActivity? = null,
 )
+
+internal data class RemoteTextInputRequest(val id: Int, val text: String, val backspace: Boolean = false)
 
 internal data class GameBoxRouteActions(
     val openGame: (Game) -> Unit,
     val openDownloads: () -> Unit,
+    val openDestination: (Destination) -> Unit,
+    val consumeRemoteTextInput: (Int) -> Unit,
+    val onRemoteTextEntryChanged: (Boolean) -> Unit,
     val backFromDetails: () -> Unit,
     val openProfileSwitcher: () -> Unit,
     val requestStoreSearchFocus: () -> Unit,
@@ -71,7 +77,7 @@ internal fun GameBoxDestinationContent(
                 onDownloads = actions.openDownloads,
                 onOpenStore = {
                     animatedState.uiState.requestStoreVimmSearch()
-                    animatedState.uiState.openDestination(Destination.STORE.name)
+                    actions.openDestination(Destination.STORE)
                 },
                 onBack = actions.backFromDetails,
             )
@@ -83,20 +89,20 @@ internal fun GameBoxDestinationContent(
                     animatedState.rememberGameFocus,
                     animatedState.compact,
                     hostWindowHasFocus = animatedState.hostWindowHasFocus,
-                    openPc = { animatedState.uiState.openDestination(Destination.PC.name) },
+                    openPc = { actions.openDestination(Destination.PC) },
                     openStore = {
                         animatedState.uiState.requestStoreVimmSearch()
-                        animatedState.uiState.openDestination(Destination.STORE.name)
+                        actions.openDestination(Destination.STORE)
                     },
                     openSearch = {
                         actions.requestStoreSearchFocus()
-                        animatedState.uiState.openDestination(Destination.STORE.name)
+                        actions.openDestination(Destination.STORE)
                     },
                     openProfileSwitcher = actions.openProfileSwitcher,
                     allowDefaultHomeSetupPrompt = !animatedState.externalDisplay,
                     open = actions.openGame,
-                    openStorageSettings = { animatedState.uiState.openSettings(SettingsSection.STORAGE) },
-                    openControllerSettings = { animatedState.uiState.openSettings(SettingsSection.CONTROLLERS) },
+                    openStorageSettings = { actions.openDestination(Destination.SETTINGS) },
+                    openControllerSettings = { actions.openDestination(Destination.SETTINGS) },
                     downloadActivity = animatedState.homeDownloadActivity,
                     openDownloads = actions.openDownloads,
                 )
@@ -110,7 +116,7 @@ internal fun GameBoxDestinationContent(
                     animatedState.compact,
                     animatedState.uiState,
                     controllerKeyboard = !animatedState.compact,
-                    onStore = { animatedState.uiState.openDestination(Destination.STORE.name) },
+                    onStore = { actions.openDestination(Destination.STORE) },
                     open = actions.openGame,
                 )
 
@@ -128,6 +134,9 @@ internal fun GameBoxDestinationContent(
                     focusSearchOnEnter = animatedState.focusStoreSearchOnEnter,
                     hostWindowHasFocus = animatedState.hostWindowHasFocus,
                     onSearchFocusHandled = actions.onSearchFocusHandled,
+                    remoteTextInputRequest = animatedState.remoteTextInputRequest,
+                    consumeRemoteTextInput = actions.consumeRemoteTextInput,
+                    onRemoteTextEntryChanged = actions.onRemoteTextEntryChanged,
                     controllerKeyboard = !animatedState.compact,
                     open = actions.openGame,
                     onOpenDownloads = actions.openDownloads,
@@ -138,8 +147,8 @@ internal fun GameBoxDestinationContent(
                     container.downloadRepository,
                     container.remoteDownloadController,
                     animatedState.compact,
-                    onStore = { animatedState.uiState.openDestination(Destination.STORE.name) },
-                    onSettings = { animatedState.uiState.openDestination(Destination.SETTINGS.name) },
+                    onStore = { actions.openDestination(Destination.STORE) },
+                    onSettings = { actions.openDestination(Destination.SETTINGS) },
                 )
 
                 Destination.MEDIA -> AppHubScreen(

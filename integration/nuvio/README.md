@@ -1,6 +1,6 @@
-# GameBox + Nuvio source integration
+# GameBox Gaming + TV source integration
 
-This integration layers GameBox Gaming into the pinned Nuvio TV host and applies GameBox branding to the combined app. The standalone upstream project remains separately licensed under GPL-3.0; retain its copyright and third-party notices when distributing a derivative.
+This integration layers GameBox Gaming into the pinned TV host and applies GameBox branding to the combined app. The host is based on the Nuvio project and remains separately licensed under GPL-3.0; retain its copyright and third-party notices when distributing a derivative.
 
 ## Rebuild
 
@@ -18,24 +18,38 @@ To install the debug build on a connected HONOR, use the same script with `-Inst
 .\integration\nuvio\Build-GameBox.ps1 -Install
 ```
 
-When installing, the script selects the HONOR's direct ADB serial to avoid duplicate Wi-Fi/mDNS aliases. If several distinct devices are connected, pass `-DeviceSerial <serial>`. The script checks out upstream revision `b7028012fbc19379974a005ae3ae79ac6787822d`, applies `gamebox-nuvio.patch`, and builds an arm64 test APK. It leaves the checkout under ignored `tmp\nuvio-upstream`. The patch includes the GameBox artwork it references and excludes ROM/download fixture files. Use `-Checkout <path>` to provide another clean checkout at the same pinned revision.
+When installing, the script selects the HONOR's direct ADB serial to avoid duplicate Wi-Fi/mDNS aliases. If several distinct devices are connected, pass `-DeviceSerial <serial>`. For a new checkout it clones the upstream repository without following a branch, fetches the exact pinned commit `b7028012fbc19379974a005ae3ae79ac6787822d`, and checks out that commit detached. It verifies `HEAD` before applying all three patches in order: `gamebox-nuvio.patch`, `gamebox-branding.patch`, and `gamebox-remote.patch`. Each patch must either pass a forward check (then it is applied) or a reverse check (already applied); ambiguous or conflicting states stop the build with an error. The default checkout is ignored `tmp\nuvio-upstream`. Use `-Checkout <path>` for a separate checkout at the same pinned revision. The patches include their referenced GameBox artwork and exclude ROM/download fixture files.
 
-## Current status
+## Verification status (2026-11-29)
+
+- The base integration patch applies to a fresh checkout at pinned revision `b7028012fbc19379974a005ae3ae79ac6787822d`.
+- The branding changes are already included in the base patch; the separate branding patch is retained for compatibility and is recognized as already applied by the build script.
+- The remote-control patch applies cleanly after the base patch on a fresh pinned checkout. This adds Nuvio search/discover text-entry routing and keeps the remote command target available when the corresponding screen is active.
+- The complete arm64 APK build and HONOR/TV acceptance are intentionally pending for the next build-and-test phase. Passing patch application is not a substitute for compiling or device testing.
+- `git diff --check` reports legacy trailing whitespace in imported localized strings from the base patch. No patch application conflicts were found; the whitespace is unrelated to the incremental remote changes.
+- The pre-existing `tmp\nuvio-upstream` checkout was not used as the clean verification fixture.
+
+## Historical implementation and device notes
+
+The checklist below records earlier implementation and hardware observations. Its build and install entries are historical evidence only; they do not verify the current clean-checkout build process or the current patch set.
 
 - [x] GameBox Gaming sources are integrated into the Nuvio host app.
-- [x] The shared sidebar is simplified to Gaming, Home, TV, and Settings. Gaming opens its overview directly; TV opens the live guide directly, with its secondary pages grouped underneath while browsing TV. Inside Gaming, the first tab is labeled Overview to avoid a second ambiguous Home; its remaining tabs keep Library, Store, Downloads, Media, PC Hub, and Gaming Settings together.
+- [x] The shared sidebar is simplified to Gaming, Home, TV, and Settings. Gaming expands into Overview, Library, Store, Downloads, Media, PC Hub, and Settings using the same grouped sidebar navigation as TV; the duplicate Gaming tab bar is removed. TV opens the live guide directly, with its secondary pages grouped underneath while browsing TV.
 - [x] The obsolete GameBox TV Mode screens and controller keyboard are removed. The shared D-pad search keyboard remains available to GameBox Library and Store under a neutral component name.
 - [x] Debug APK builds successfully with Temurin Java 17.
-- [x] Verify the pinned integration patch applies and a fresh checkout builds the full arm64 debug APK, including the native VPN code.
-- [x] Latest arm64 test APK (`1.2.0-test.474968+beta.3`) built from the pinned checkout and installed to the separate GameBox test package on HONOR without clearing app data.
+- [x] Earlier integration patch build and device checks completed (historical evidence; they do not verify the current patch series).
+- [ ] Build the current merged arm64 debug APK from a fresh pinned checkout and install it to the HONOR test package.
 - [x] Installed build `1.2.0-test.474916+beta.3` verified on HONOR HDMI at 1920×1080 while the phone was unlocked; the GameBox Gaming hero, title, card row, and quick launch render fully beside the shared sidebar. The repository build script completed a full build and installed it using its selected ADB serial.
 - [x] ADB-generated D-pad navigation on the installed build moved Home → Gaming → TV guide → Gaming. This confirms software key navigation and return between the merged sections; physical-controller input remains unverified.
 - [x] Rebranded the music-linking, Navidrome-linking, and music-party companion pages to GameBox. Upstream attribution remains in the in-app legal screen.
 - [x] GameBox pages use the shared sidebar inset. The Gaming route now reserves the full expanded sidebar width on external displays; this fixes clipped hero text and cards found in the latest TV capture.
 - [x] New profiles now default to a collapsed sidebar, matching the TV guide and preventing the Home hero from sitting under the expanded menu. The HONOR profile has a saved expanded preference; pressing D-pad Right collapsed it, after which the full Home hero and rows were readable at 1920×1080. Existing user layout choices remain intact.
+- [x] GameBox TV branding is applied across the localized UI strings, including provider attribution descriptions; only required upstream legal credits retain the Nuvio name. Fixed duplicated “GameBox TVTV” accessibility and playback labels.
 - [x] GameBox’s embedded theme now follows the TV theme’s active colors for surfaces, text, borders, and controller focus.
-- [x] Removed the duplicate GameBox logo/clock header from the embedded Gaming area; its section tabs remain while the shared sidebar owns app-level navigation.
+- [x] Gaming navigation now lives in the shared sidebar, with an expandable Gaming group and child entries styled and indented like TV subpages. The embedded Gaming area no longer renders a second navigation bar.
 - [x] Verified the merged Gaming overview on the unlocked HONOR HDMI display at 1920×1080 after installing the latest debug APK. The Galaxy Patrol hero, collection headings, homebrew cards, and quick-launch row are fully visible beside the shared sidebar.
+- [x] Latest clean-build install (`1.2.0-test.474993+beta.3`) launched on the active HONOR HDMI display 7 at 1920×1080. GameBox OS branding and TV Home rendered without a crash; localized branding resources were included in this exact APK.
+- [ ] On that latest build, the HONOR bottom Dock still overlays the bottom 43 px. D-pad and touch events injected by ADB did not switch the Home route to Gaming, so Gaming acceptance and physical-controller navigation still need a direct hardware check.
 - [x] Updated GameBox Gaming layout captured on the HONOR HDMI display at 1920×1080. Gaming hero shapes, shared corner tokens, GameBox theme, and left-side content inset now follow the TV shell more closely.
 - [x] HDMI navigation smoke check on the installed merged build: D-pad Up from Home focused Gaming, confirm opened the Gaming overview, and selecting TV opened the live guide directly. TV's secondary pages remained available under TV. These checks used ADB-generated keys, not the physical controller.
 - [ ] Verify D-pad focus movement between GameBox tabs and physical-controller confirm input. The controller was reported disconnected during this check, and ADB-generated key events did not fully verify tab traversal.

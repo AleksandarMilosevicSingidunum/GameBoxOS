@@ -21,6 +21,22 @@ class CompanionRemoteRouteTest {
     }
 
     @Test
+    fun localRemoteVolumeAndMuteControlsMapToAndroidAudioKeys() {
+        val expected = mapOf(
+            "volume_up" to KeyEvent.KEYCODE_VOLUME_UP,
+            "volume_down" to KeyEvent.KEYCODE_VOLUME_DOWN,
+            "mute" to KeyEvent.KEYCODE_VOLUME_MUTE,
+        )
+
+        expected.forEach { (action, keyCode) ->
+            var received: CompanionRemoteCommand? = null
+            val response = route("{\"action\":\"$action\"}", secret) { received = it; true }
+            assertEquals(200, response.status)
+            assertEquals(CompanionRemoteCommand.Key(keyCode), received)
+        }
+    }
+
+    @Test
     fun backUsesThePlatformBackDispatcherCommand() {
         var received: CompanionRemoteCommand? = null
         val response = route("{\"action\":\"back\"}", secret) { received = it; true }
@@ -43,6 +59,67 @@ class CompanionRemoteRouteTest {
         )
         assertEquals(200, response.status)
         assertTrue(response.body.contains("ready"))
+    }
+
+    @Test
+    fun localNetworkRemoteCanReadStatusAndSendControlsWithoutPairing() {
+        var received: CompanionRemoteCommand? = null
+        val status = CompanionRemoteRoute.handle(
+            request = CompanionHttpRequest(method = "GET", path = CompanionRemoteRoute.PATH, authorization = null),
+            pairingSecret = null,
+            nowUnixTimeSeconds = now,
+            acceptNonce = { _, _ -> false },
+            requireAuthorization = false,
+            publish = { false },
+        )
+        val body = "{\"action\":\"right\"}".toByteArray()
+        val command = CompanionRemoteRoute.handle(
+            request = CompanionHttpRequest(
+                method = "PUT", path = CompanionRemoteRoute.PATH, authorization = null, body = body,
+                bodyLength = body.size.toLong(),
+            ),
+            pairingSecret = null,
+            nowUnixTimeSeconds = now,
+            acceptNonce = { _, _ -> false },
+            requireAuthorization = false,
+            publish = { received = it; true },
+        )
+        assertEquals(200, status.status)
+        assertEquals(200, command.status)
+        assertEquals(CompanionRemoteCommand.Key(KeyEvent.KEYCODE_DPAD_RIGHT), received)
+    }
+
+    @Test
+    fun localRemotePointerMovementIsBoundedAndPublished() {
+        var received: CompanionRemoteCommand? = null
+        val body = "{\"action\":\"mouse_move\",\"dx\":12,\"dy\":-7}".toByteArray()
+        val response = CompanionRemoteRoute.handle(
+            request = CompanionHttpRequest(
+                method = "PUT", path = CompanionRemoteRoute.PATH, authorization = null,
+                body = body, bodyLength = body.size.toLong(),
+            ),
+            pairingSecret = null,
+            nowUnixTimeSeconds = now,
+            acceptNonce = { _, _ -> false },
+            requireAuthorization = false,
+            publish = { received = it; true },
+        )
+        assertEquals(200, response.status)
+        assertEquals(CompanionRemoteCommand.MouseMove(12, -7), received)
+
+        val outOfBounds = body.toString(Charsets.UTF_8).replace("12", "201").toByteArray()
+        val rejected = CompanionRemoteRoute.handle(
+            request = CompanionHttpRequest(
+                method = "PUT", path = CompanionRemoteRoute.PATH, authorization = null,
+                body = outOfBounds, bodyLength = outOfBounds.size.toLong(),
+            ),
+            pairingSecret = null,
+            nowUnixTimeSeconds = now,
+            acceptNonce = { _, _ -> false },
+            requireAuthorization = false,
+            publish = { false },
+        )
+        assertEquals(400, rejected.status)
     }
 
     @Test

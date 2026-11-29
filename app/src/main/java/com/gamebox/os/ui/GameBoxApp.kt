@@ -5,11 +5,16 @@ package com.gamebox.os.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalFocusManager
@@ -17,12 +22,17 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import android.view.KeyEvent
+import android.view.InputDevice
+import android.view.MotionEvent
 import com.gamebox.os.data.AppContainer
 import com.gamebox.os.domain.GameId
 import com.gamebox.os.navigation.GameBoxNavigationRequest
@@ -33,6 +43,8 @@ import kotlinx.coroutines.launch
 fun GameBoxApp(
     container: AppContainer,
     navigationRequest: GameBoxNavigationRequest? = null,
+    initialDestinationOverride: String = Destination.HOME.name,
+    onDestinationSelected: ((String) -> Unit)? = null,
     externalDisplayOverride: Boolean = false,
     externalDisplayBottomInsetPx: Int = 0,
     hostWindowHasFocus: Boolean = true,
@@ -83,6 +95,10 @@ fun GameBoxApp(
     var showSystemStatus by remember { mutableStateOf(false) }
     var focusStoreSearchOnEnter by remember { mutableStateOf(false) }
     val remoteTextOwner = remember { Any() }
+    val remotePointerPosition = remember { mutableStateOf<Offset?>(null) }
+    var remoteTextEntryAvailable by remember { mutableStateOf(false) }
+    var remoteTextRequestId by remember { mutableStateOf(0) }
+    var remoteTextInputRequest by remember { mutableStateOf<RemoteTextInputRequest?>(null) }
     val remoteCommands = remember {
         MutableSharedFlow<com.gamebox.os.companion.CompanionRemoteCommand>(extraBufferCapacity = 32)
     }
@@ -118,13 +134,17 @@ fun GameBoxApp(
         com.gamebox.os.companion.CompanionRemoteCommandBus.setHostState(
             remoteTextOwner,
             hostResumed,
-            false,
+            remoteTextEntryAvailable,
         )
     }
     val selectedTabFocusRequester = remember { FocusRequester() }
-    val uiState = rememberGameBoxUiState()
+    val uiState = rememberGameBoxUiState(initialDestinationOverride)
     val destination = runCatching { Destination.valueOf(uiState.destination) }
         .getOrDefault(Destination.HOME)
+    fun openDestination(target: Destination) {
+        if (onDestinationSelected != null) onDestinationSelected(target.name)
+        else uiState.openDestination(target.name)
+    }
     val selectedGameId = uiState.selectedGameId?.let(::GameId)
     LaunchedEffect(remoteInputView, remoteCommands) {
         remoteCommands.collect { command ->
@@ -139,15 +159,49 @@ fun GameBoxApp(
                     remoteInputView.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_B, 0))
                     remoteInputView.dispatchKeyEvent(KeyEvent(now, android.os.SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BUTTON_B, 0))
                 }
-                is com.gamebox.os.companion.CompanionRemoteCommand.Text,
-                com.gamebox.os.companion.CompanionRemoteCommand.Backspace -> Unit
+                is com.gamebox.os.companion.CompanionRemoteCommand.Text -> {
+                    remoteTextRequestId += 1
+                    remoteTextInputRequest = RemoteTextInputRequest(remoteTextRequestId, command.value)
+                }
+                com.gamebox.os.companion.CompanionRemoteCommand.Backspace -> {
+                    remoteTextRequestId += 1
+                    remoteTextInputRequest = RemoteTextInputRequest(remoteTextRequestId, "", backspace = true)
+                }
+                is com.gamebox.os.companion.CompanionRemoteCommand.MouseMove -> {
+                    val width = remoteInputView.width.toFloat()
+                    val height = remoteInputView.height.toFloat()
+                    if (width > 0f && height > 0f) {
+                        val current = remotePointerPosition.value ?: Offset(width / 2f, height / 2f)
+                        val next = Offset(
+                            (current.x + command.dx).coerceIn(0f, width - 1f),
+                            (current.y + command.dy).coerceIn(0f, height - 1f),
+                        )
+                        remotePointerPosition.value = next
+                        val now = android.os.SystemClock.uptimeMillis()
+                        remoteInputView.dispatchGenericMotionEvent(
+                            MotionEvent.obtain(now, now, MotionEvent.ACTION_HOVER_MOVE, next.x, next.y, 0).apply {
+                                source = InputDevice.SOURCE_MOUSE
+                            },
+                        )
+                    }
+                }
+                com.gamebox.os.companion.CompanionRemoteCommand.MouseClick -> remotePointerPosition.value?.let { point ->
+                    val downTime = android.os.SystemClock.uptimeMillis()
+                    remoteInputView.dispatchTouchEvent(
+                        MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, point.x, point.y, 0),
+                    )
+                    remoteInputView.dispatchTouchEvent(
+                        MotionEvent.obtain(downTime, android.os.SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, point.x, point.y, 0),
+                    )
+                }
+                com.gamebox.os.companion.CompanionRemoteCommand.MouseHide -> remotePointerPosition.value = null
                 com.gamebox.os.companion.CompanionRemoteCommand.Home -> {
                     uiState.clearSelection()
-                    uiState.openDestination(Destination.HOME.name)
+                    openDestination(Destination.HOME)
                 }
                 com.gamebox.os.companion.CompanionRemoteCommand.GameBox -> {
                     uiState.clearSelection()
-                    uiState.openDestination(Destination.HOME.name)
+                    openDestination(Destination.HOME)
                 }
             }
         }
@@ -167,7 +221,7 @@ fun GameBoxApp(
             GameBoxBackTarget.PROFILE_SWITCHER -> { showProfileSwitcher = false; true }
             GameBoxBackTarget.GAME_DETAILS -> { uiState.clearSelection(); true }
             GameBoxBackTarget.NONE -> {
-                if (destination != Destination.HOME) uiState.openDestination(Destination.HOME.name)
+                if (destination != Destination.HOME) openDestination(Destination.HOME)
                 true
             }
             }
@@ -183,7 +237,7 @@ fun GameBoxApp(
         navigationRequest?.let { request ->
             val target = runCatching { Destination.valueOf(request.destination) }
                 .getOrDefault(Destination.HOME)
-            uiState.openDestination(target.name)
+            openDestination(target)
             request.gameId?.let(uiState::openGame)
         }
     }
@@ -207,7 +261,7 @@ fun GameBoxApp(
     }
 
     fun moveTab(offset: Int) {
-        uiState.openDestination(destinationAfterPrimaryTabMove(destination, offset).name)
+        openDestination(destinationAfterPrimaryTabMove(destination, offset))
     }
 
     BlueprintViewport(
@@ -230,8 +284,8 @@ fun GameBoxApp(
                 movePrimaryTab = ::moveTab,
                 openQuickActions = { showQuickActions = true },
                 openSystemStatus = { showSystemStatus = true },
-                fallbackX = { uiState.openDestination(Destination.STORE.name) },
-                fallbackY = { uiState.openDestination(Destination.SETTINGS.name) },
+                fallbackX = { openDestination(Destination.STORE) },
+                fallbackY = { openDestination(Destination.SETTINGS) },
                 handleBack = ::handleBack,
             )
     ) {
@@ -261,17 +315,19 @@ fun GameBoxApp(
                     bottom = if (compact) 10.dp else 14.dp,
                 )
         ) {
-            TopNav(
-                selected = destination,
-                compact = compact,
-                downloadActivityCount = downloadActivityCount,
-                onSelect = { uiState.openDestination(it.name) },
-                onSearch = {
-                    focusStoreSearchOnEnter = true
-                    uiState.openDestination(Destination.STORE.name)
-                },
-                selectedFocusRequester = selectedTabFocusRequester,
-            )
+            if (onDestinationSelected == null) {
+                TopNav(
+                    selected = destination,
+                    compact = compact,
+                    downloadActivityCount = downloadActivityCount,
+                    onSelect = ::openDestination,
+                    onSearch = {
+                        focusStoreSearchOnEnter = true
+                        openDestination(Destination.STORE)
+                    },
+                    selectedFocusRequester = selectedTabFocusRequester,
+                )
+            }
             SessionRecoveryBanner(gameLaunchController)
             Spacer(Modifier.height(if (compact) 14.dp else 12.dp))
 
@@ -291,11 +347,19 @@ fun GameBoxApp(
                         hostDisplayId = hostDisplayId,
                         externalDisplay = externalDisplay,
                         hostWindowHasFocus = hostWindowHasFocus,
+                        remoteTextInputRequest = remoteTextInputRequest,
                         homeDownloadActivity = homeDownloadActivity(downloadJobs, browserDownloadRecords),
                     ),
                     actions = GameBoxRouteActions(
                         openGame = { uiState.openGame(it.id.value) },
-                        openDownloads = { uiState.openDestination(Destination.DOWNLOADS.name) },
+                        openDownloads = { openDestination(Destination.DOWNLOADS) },
+                        openDestination = ::openDestination,
+                        consumeRemoteTextInput = { consumedId ->
+                            if (remoteTextInputRequest?.id == consumedId) remoteTextInputRequest = null
+                        },
+                        onRemoteTextEntryChanged = {
+                            remoteTextEntryAvailable = it && destination == Destination.STORE && selectedGameId == null
+                        },
                         backFromDetails = uiState::clearSelection,
                         openProfileSwitcher = { showProfileSwitcher = true },
                         requestStoreSearchFocus = { focusStoreSearchOnEnter = true },
@@ -316,23 +380,23 @@ fun GameBoxApp(
                 yLabel = controllerActions.yLabel,
                 onX = {
                     showQuickActions = false
-                    if (!controllerActions.invokeX()) uiState.openDestination(Destination.STORE.name)
+                    if (!controllerActions.invokeX()) openDestination(Destination.STORE)
                 },
                 onY = {
                     showQuickActions = false
-                    if (!controllerActions.invokeY()) uiState.openDestination(Destination.SETTINGS.name)
+                    if (!controllerActions.invokeY()) openDestination(Destination.SETTINGS)
                 },
                 onHome = {
                     showQuickActions = false
-                    uiState.openDestination(Destination.HOME.name)
+                    openDestination(Destination.HOME)
                 },
                 onDownloads = {
                     showQuickActions = false
-                    uiState.openDestination(Destination.DOWNLOADS.name)
+                    openDestination(Destination.DOWNLOADS)
                 },
                 onSettings = {
                     showQuickActions = false
-                    uiState.openDestination(Destination.SETTINGS.name)
+                    openDestination(Destination.SETTINGS)
                 },
                 onDismiss = { showQuickActions = false },
                 autoFocusFirstAction = !compact,
@@ -350,6 +414,19 @@ fun GameBoxApp(
                     showProfileSwitcher = false
                 },
             )
+        }
+        remotePointerPosition.value?.let { point ->
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(point.x.toInt(), point.y.toInt()),
+                properties = PopupProperties(focusable = false, clippingEnabled = false),
+            ) {
+                Box(
+                    Modifier.size(22.dp)
+                        .background(Color.White, CircleShape)
+                        .border(2.dp, Color(0xFF5A7EFF), CircleShape),
+                )
+            }
         }
     }
 }

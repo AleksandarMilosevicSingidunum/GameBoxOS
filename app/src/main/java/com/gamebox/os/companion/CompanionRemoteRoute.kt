@@ -1,6 +1,7 @@
 package com.gamebox.os.companion
 
 import android.view.KeyEvent
+import kotlinx.serialization.json.intOrNull
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -14,6 +15,9 @@ internal sealed interface CompanionRemoteCommand {
     data object Home : CompanionRemoteCommand
     data object GameBox : CompanionRemoteCommand
     data object Backspace : CompanionRemoteCommand
+    data class MouseMove(val dx: Int, val dy: Int) : CompanionRemoteCommand
+    data object MouseClick : CompanionRemoteCommand
+    data object MouseHide : CompanionRemoteCommand
 }
 
 internal object CompanionRemoteCommandBus {
@@ -79,6 +83,9 @@ internal object CompanionRemoteRoute {
         "right" to KeyEvent.KEYCODE_DPAD_RIGHT,
         "select" to KeyEvent.KEYCODE_DPAD_CENTER,
         "play_pause" to KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+        "volume_up" to KeyEvent.KEYCODE_VOLUME_UP,
+        "volume_down" to KeyEvent.KEYCODE_VOLUME_DOWN,
+        "mute" to KeyEvent.KEYCODE_VOLUME_MUTE,
     )
 
     fun handle(
@@ -86,6 +93,7 @@ internal object CompanionRemoteRoute {
         pairingSecret: String?,
         nowUnixTimeSeconds: Long,
         acceptNonce: (String, Long) -> Boolean,
+        requireAuthorization: Boolean = true,
         textEntryAvailable: () -> Boolean = { true },
         publish: (CompanionRemoteCommand) -> Boolean,
     ): CompanionHttpResponse {
@@ -93,30 +101,38 @@ internal object CompanionRemoteRoute {
             return CompanionHttpResponse(404, """{"error":"not_found"}""")
         }
         if (request.method == "GET" && request.bodyLength == 0L) {
-            if (pairingSecret.isNullOrBlank() || !CompanionProtocol.verifyAuthorization(
+            if (requireAuthorization && (pairingSecret.isNullOrBlank() || !CompanionProtocol.verifyAuthorization(
                     pairingSecret, request.method, request.path, request.authorization, nowUnixTimeSeconds,
                     acceptNonce = acceptNonce,
-                )) return CompanionHttpResponse(401, """{"error":"unauthorized"}""")
+                ))) return CompanionHttpResponse(401, """{"error":"unauthorized"}""")
             return CompanionHttpResponse(200, """{"status":"ready"}""")
         }
         if (request.method != "PUT" || request.bodyLength !in 1..512) {
             return CompanionHttpResponse(404, """{"error":"not_found"}""")
         }
-        if (pairingSecret.isNullOrBlank() || !CompanionProtocol.verifyAuthorization(
+        if (requireAuthorization && (pairingSecret.isNullOrBlank() || !CompanionProtocol.verifyAuthorization(
                 pairingSecret, request.method, request.path, request.authorization,
                 nowUnixTimeSeconds, bodySha256 = request.bodySha256, acceptNonce = acceptNonce,
-            )) {
+            ))) {
             return CompanionHttpResponse(401, """{"error":"unauthorized"}""")
         }
         val command = runCatching {
             val obj = json.parseToJsonElement(request.body.toString(Charsets.UTF_8)).jsonObject
-            require(obj.keys.all { it in setOf("action", "text") })
+            require(obj.keys.all { it in setOf("action", "text", "dx", "dy") })
             val action = obj["action"]?.jsonPrimitive?.contentOrNull ?: error("action required")
             when (action) {
                 "back" -> CompanionRemoteCommand.Back
                 "home" -> CompanionRemoteCommand.Home
                 "gamebox" -> CompanionRemoteCommand.GameBox
                 "backspace" -> CompanionRemoteCommand.Backspace
+                "mouse_click" -> CompanionRemoteCommand.MouseClick
+                "mouse_hide" -> CompanionRemoteCommand.MouseHide
+                "mouse_move" -> {
+                    val dx = obj["dx"]?.jsonPrimitive?.intOrNull ?: error("dx required")
+                    val dy = obj["dy"]?.jsonPrimitive?.intOrNull ?: error("dy required")
+                    require(dx in -200..200 && dy in -200..200 && (dx != 0 || dy != 0))
+                    CompanionRemoteCommand.MouseMove(dx, dy)
+                }
                 "text" -> {
                     val value = obj["text"]?.jsonPrimitive?.contentOrNull
                         ?: error("text required")

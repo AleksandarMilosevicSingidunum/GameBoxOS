@@ -123,6 +123,26 @@ class RemoteClientProtocolTest {
     }
 
     @Test
+    fun rememberedLocalWifiHostReconnectsWithoutCreatingPairingCredentials() {
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+            val executor = Executors.newSingleThreadExecutor()
+            try {
+                val request = executor.submit<RemoteRequest> { captureAndRespond(server) }
+                var discoveryCalled = false
+                val saved = RemotePairing("127.0.0.1", server.localPort, "")
+
+                assertEquals(saved, reconnectRemembered(saved) {
+                    discoveryCalled = true
+                    error("A live remembered host should not need discovery")
+                })
+
+                assertEquals("GET", request.get(5, TimeUnit.SECONDS).method)
+                assertEquals(false, discoveryCalled)
+            } finally { executor.shutdownNow() }
+        }
+    }
+
+    @Test
     fun signsStatusAndControlRequestsWithExpectedHmacPayload() {
         val token = "ab".repeat(32)
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
@@ -140,6 +160,36 @@ class RemoteClientProtocolTest {
             } finally {
                 executor.shutdownNow()
             }
+        }
+    }
+
+    @Test
+    fun sendsLocalWiFiRemoteCommandsWithoutPairingCredentials() {
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+            val executor = Executors.newSingleThreadExecutor()
+            try {
+                val request = executor.submit<RemoteRequest> { captureAndRespond(server) }
+                RemoteClient(RemotePairing("127.0.0.1", server.localPort, "")).send("right")
+                val captured = request.get(5, TimeUnit.SECONDS)
+                assertEquals("PUT", captured.method)
+                assertEquals("{\"action\":\"right\"}", captured.body.toString(Charsets.UTF_8))
+                assertTrue("Local remote request should not require a pairing token", "x-gamebox-authorization" !in captured.headers)
+            } finally { executor.shutdownNow() }
+        }
+    }
+
+    @Test
+    fun sendsGyroscopePointerDeltasWithoutPairingCredentials() {
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+            val executor = Executors.newSingleThreadExecutor()
+            try {
+                val request = executor.submit<RemoteRequest> { captureAndRespond(server) }
+                RemoteClient(RemotePairing("127.0.0.1", server.localPort, "")).movePointer(12, -7)
+                val captured = request.get(5, TimeUnit.SECONDS)
+                assertEquals("PUT", captured.method)
+                assertEquals("{\"action\":\"mouse_move\",\"dx\":12,\"dy\":-7}", captured.body.toString(Charsets.UTF_8))
+                assertTrue("Local pointer input should not require pairing", "x-gamebox-authorization" !in captured.headers)
+            } finally { executor.shutdownNow() }
         }
     }
 

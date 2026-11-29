@@ -24,7 +24,7 @@ internal fun SettingsSystemSection(
     SettingsSectionHeader("System", modifier)
     Text("Console startup", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
     Text(
-        "On a dedicated GameBox phone, choose GameBox as Android's default Home app so it becomes the normal surface after boot and unlock. Android still owns the lock screen and first unlock after restart.",
+        "Choose GameBox as Android's Home app to return here from the phone's Home button after unlock. HONOR controls whether an HDMI connection opens the TV screen; this setting alone cannot guarantee GameBox starts when projection reconnects.",
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
         fontSize = 12.sp,
         modifier = Modifier.padding(bottom = 6.dp),

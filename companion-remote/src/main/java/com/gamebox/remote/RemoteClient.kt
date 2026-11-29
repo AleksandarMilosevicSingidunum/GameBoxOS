@@ -10,6 +10,7 @@ import java.net.InetAddress
 import java.net.URL
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.SocketTimeoutException
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -86,17 +87,31 @@ internal fun discoverGameBox(): DiscoveredGameBox {
     val request = "GAMEBOX_DISCOVER_V1:$nonce".toByteArray(Charsets.US_ASCII)
     return DatagramSocket().use { socket ->
         socket.broadcast = true
-        socket.soTimeout = 3_000
-        socket.send(DatagramPacket(request, request.size, java.net.InetAddress.getByName("255.255.255.255"), 49_499))
+        socket.soTimeout = 1_000
         val bytes = ByteArray(512)
-        val response = DatagramPacket(bytes, bytes.size)
-        socket.receive(response)
-        val parts = response.data.copyOf(response.length).toString(Charsets.US_ASCII).split(':')
-        require(parts.size == 4 && parts[0] == "GAMEBOX_HERE_V1" && parts[1] == nonce) { "Invalid GameBox discovery response" }
-        val companionPort = parts[2].toIntOrNull()?.takeIf { it in 10_240..65_535 } ?: error("Invalid GameBox companion port")
-        val name = JavaBase64.getDecoder().decode(parts[3]).toString(Charsets.UTF_8).take(192)
-        DiscoveredGameBox(response.address.hostAddress ?: error("Discovered host address unavailable"), remoteControlPort(companionPort), name)
+        repeat(3) { attempt ->
+            socket.send(DatagramPacket(request, request.size, java.net.InetAddress.getByName("255.255.255.255"), 49_499))
+            try {
+                val response = DatagramPacket(bytes, bytes.size)
+                socket.receive(response)
+                val parts = response.data.copyOf(response.length).toString(Charsets.US_ASCII).split(':')
+                require(parts.size == 4 && parts[0] == "GAMEBOX_HERE_V1" && parts[1] == nonce) { "Invalid GameBox discovery response" }
+                val companionPort = parts[2].toIntOrNull()?.takeIf { it in 10_240..65_535 } ?: error("Invalid GameBox companion port")
+                val name = JavaBase64.getDecoder().decode(parts[3]).toString(Charsets.UTF_8).take(192)
+                return@use DiscoveredGameBox(response.address.hostAddress ?: error("Discovered host address unavailable"), remoteControlPort(companionPort), name)
+            } catch (_: SocketTimeoutException) {
+                if (attempt == 2) throw SocketTimeoutException("GameBox was not found. Check that both phones use the same Wi-Fi and that GameBox Remote is enabled.")
+            }
+        }
+        error("GameBox discovery failed")
     }
+}
+
+internal class RemoteMotionQueue {
+    private val channel = kotlinx.coroutines.channels.Channel<Pair<Int, Int>>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    fun offer(dx: Int, dy: Int) { channel.trySend(dx to dy) }
+    suspend fun receive(): Pair<Int, Int>? = channel.receiveCatching().getOrNull()
+    fun close() { channel.close() }
 }
 
 internal fun reconnectRemembered(
@@ -153,13 +168,20 @@ internal class RemoteClient(private val pairing: RemotePairing) {
     }
 
     fun send(action: String, text: String? = null): String {
-        require(action in setOf("status", "up", "down", "left", "right", "select", "back", "home", "gamebox", "backspace", "play_pause", "text"))
+        require(action in setOf("status", "up", "down", "left", "right", "select", "back", "home", "gamebox", "backspace", "play_pause", "volume_up", "volume_down", "mute", "text", "mouse_click", "mouse_hide"))
         if (action == "text") require(!text.isNullOrEmpty() && text.length <= 128 && text.none(Char::isISOControl))
-        require(pairing.token.matches(Regex("[0-9a-fA-F]{64}"))) { "This phone is not paired with GameBox" }
         val body = if (action == "status") null else
             "{\"action\":\"$action\"" + (text?.let { ",\"text\":${jsonString(it)}" } ?: "") + "}"
         val bytes = body?.toByteArray(Charsets.UTF_8)
-        return request("/v1/remote", if (bytes == null) "GET" else "PUT", bytes, pairing.token)
+        val savedToken = pairing.token.takeIf { it.matches(Regex("[0-9a-fA-F]{64}")) }
+        return request("/v1/remote", if (bytes == null) "GET" else "PUT", bytes, savedToken)
+    }
+
+    fun movePointer(dx: Int, dy: Int) {
+        require(dx in -200..200 && dy in -200..200 && (dx != 0 || dy != 0))
+        val bytes = "{\"action\":\"mouse_move\",\"dx\":$dx,\"dy\":$dy}".toByteArray(Charsets.UTF_8)
+        val savedToken = pairing.token.takeIf { it.matches(Regex("[0-9a-fA-F]{64}")) }
+        request("/v1/remote", "PUT", bytes, savedToken)
     }
 
     fun revoke() {

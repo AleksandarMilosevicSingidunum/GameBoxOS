@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import android.view.KeyEvent
+import android.view.KeyCharacterMap
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -227,7 +228,7 @@ class TrackedSourceBrowserActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        CompanionRemoteCommandBus.setHostState(this, resumed = true, textEntryAvailable = false)
+        CompanionRemoteCommandBus.setHostState(this, resumed = true, textEntryAvailable = true)
         hideSystemBars(window)
         requestExternalFullscreenAfterFocus()
     }
@@ -246,7 +247,14 @@ class TrackedSourceBrowserActivity : ComponentActivity() {
             }
             CompanionRemoteCommand.Back -> onBackPressedDispatcher.onBackPressed()
             CompanionRemoteCommand.Home, CompanionRemoteCommand.GameBox -> finish()
-            is CompanionRemoteCommand.Text, CompanionRemoteCommand.Backspace -> Unit
+            is CompanionRemoteCommand.Text -> KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
+                .getEvents(command.value.toCharArray())?.forEach(::dispatchKeyEvent)
+            CompanionRemoteCommand.Backspace -> {
+                val now = SystemClock.uptimeMillis()
+                dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL, 0))
+                dispatchKeyEvent(KeyEvent(now, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL, 0))
+            }
+            is CompanionRemoteCommand.MouseMove, CompanionRemoteCommand.MouseClick, CompanionRemoteCommand.MouseHide -> Unit
         }
     }
 

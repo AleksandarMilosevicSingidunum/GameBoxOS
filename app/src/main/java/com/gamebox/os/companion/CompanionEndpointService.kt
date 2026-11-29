@@ -3,6 +3,7 @@ package com.gamebox.os.companion
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.media.AudioManager
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
@@ -171,7 +172,7 @@ class CompanionEndpointService : Service() {
                                             else -> false
                                         }
                                     },
-                                ) { request -> route(request, "", repository) }
+                            ) { request -> route(request, "", repository, localRemote = true) }
                             }
                         }
                     } catch (_: RejectedExecutionException) {
@@ -221,6 +222,7 @@ class CompanionEndpointService : Service() {
         request: CompanionHttpRequest,
         secret: String,
         repository: SettingsRepository,
+        localRemote: Boolean = false,
     ): CompanionHttpResponse {
         val now = System.currentTimeMillis() / 1_000L
         return when {
@@ -252,11 +254,12 @@ class CompanionEndpointService : Service() {
                     request = request,
                     pairingSecret = runBlocking { repository.remoteControlToken() },
                     nowUnixTimeSeconds = now,
+                    requireAuthorization = !localRemote,
                     acceptNonce = { nonce, timestamp ->
                         authorizationReplayGuard.accept(nonce, timestamp, System.currentTimeMillis() / 1_000L)
                     },
                     textEntryAvailable = CompanionRemoteCommandBus::isTextEntryAvailable,
-                    publish = CompanionRemoteCommandBus::publish,
+                    publish = ::publishRemoteCommand,
                 )
             }
             request.path.startsWith(CompanionLibraryManagementRoute.PREFIX) &&
@@ -301,6 +304,31 @@ class CompanionEndpointService : Service() {
             }
             else -> CompanionHttpResponse(404, """{"error":"not_found"}""")
         }
+    }
+
+    /** Volume keys are device controls, so they must work even when a standalone app is foreground. */
+    private fun publishRemoteCommand(command: CompanionRemoteCommand): Boolean {
+        val keyCode = (command as? CompanionRemoteCommand.Key)?.keyCode
+        val audio = getSystemService(AudioManager::class.java)
+        when (keyCode) {
+            android.view.KeyEvent.KEYCODE_VOLUME_UP -> {
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+                return true
+            }
+            android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                return true
+            }
+            android.view.KeyEvent.KEYCODE_VOLUME_MUTE -> {
+                audio.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    if (audio.isStreamMute(AudioManager.STREAM_MUSIC)) AudioManager.ADJUST_UNMUTE else AudioManager.ADJUST_MUTE,
+                    AudioManager.FLAG_SHOW_UI,
+                )
+                return true
+            }
+        }
+        return CompanionRemoteCommandBus.publish(command)
     }
 
     private fun authorized(

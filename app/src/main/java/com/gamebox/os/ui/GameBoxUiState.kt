@@ -107,8 +107,8 @@ internal class GameBoxUiState private constructor(
     companion object {
         private const val SETTINGS_SECTION_REQUEST = "navigation.settingsSectionRequest"
 
-        fun create(): GameBoxUiState =
-            GameBoxUiState("HOME", null, mutableMapOf(), mutableMapOf(), mutableMapOf())
+        fun create(initialDestination: String = "HOME"): GameBoxUiState =
+            GameBoxUiState(initialDestination, null, mutableMapOf(), mutableMapOf(), mutableMapOf())
 
         fun decode(values: List<String>): GameBoxUiState {
             if (values.size < 2 || (values.size - 2) % 2 != 0) return create()
@@ -143,5 +143,7 @@ private val GameBoxUiStateSaver = listSaver<GameBoxUiState, String>(
 )
 
 @Composable
-internal fun rememberGameBoxUiState(): GameBoxUiState =
-    rememberSaveable(saver = GameBoxUiStateSaver) { GameBoxUiState.create() }
+internal fun rememberGameBoxUiState(initialDestination: String = "HOME"): GameBoxUiState =
+    rememberSaveable(initialDestination, saver = GameBoxUiStateSaver) {
+        GameBoxUiState.create(initialDestination)
+    }

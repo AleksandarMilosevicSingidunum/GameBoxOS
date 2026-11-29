@@ -45,7 +45,7 @@ internal fun DefaultHomeSetupBanner(
             Column(Modifier.weight(1f)) {
                 Text("Finish console mode", fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Choose GameBox as Android's default Home app so Home and normal launcher startup return here after unlock.",
+                    "Choose GameBox as the phone's Home app. HDMI reconnection is controlled by HONOR and may still open its desktop.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                 )

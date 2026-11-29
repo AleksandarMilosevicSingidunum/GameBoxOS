@@ -10,30 +10,62 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $Checkout = [System.IO.Path]::GetFullPath($Checkout)
 $revision = 'b7028012fbc19379974a005ae3ae79ac6787822d'
 $upstream = 'https://github.com/Br0ck25/NuvioTVLauncher.git'
-$patch = Join-Path $PSScriptRoot 'gamebox-nuvio.patch'
+$gitCommand = Get-Command git -ErrorAction SilentlyContinue
+if (-not $gitCommand) { throw 'Git is required to prepare the pinned upstream checkout.' }
+$patches = @(
+    (Join-Path $PSScriptRoot 'gamebox-nuvio.patch'),
+    (Join-Path $PSScriptRoot 'gamebox-branding.patch'),
+    (Join-Path $PSScriptRoot 'gamebox-remote.patch')
+)
+
+foreach ($patch in $patches) {
+    if (-not (Test-Path -LiteralPath $patch -PathType Leaf)) {
+        throw "Required integration patch is missing: $patch"
+    }
+    if ((Get-Item -LiteralPath $patch).Length -eq 0) {
+        throw "Integration patch is empty: $patch"
+    }
+}
 
 if (-not (Test-Path (Join-Path $Checkout '.git'))) {
     if (Test-Path $Checkout) {
         throw "Checkout path exists but is not a Git repository: $Checkout"
     }
-    git clone --filter=blob:none --branch dev $upstream $Checkout
-    if ($LASTEXITCODE -ne 0) { throw 'Could not clone the pinned upstream source.' }
-    git -C $Checkout checkout --detach $revision
-    if ($LASTEXITCODE -ne 0) { throw 'Could not select the pinned upstream revision.' }
+    & $gitCommand.Source clone --filter=blob:none --no-checkout $upstream $Checkout
+    if ($LASTEXITCODE -ne 0) { throw 'Could not clone the upstream repository.' }
+    & $gitCommand.Source -C $Checkout fetch --depth 1 origin $revision
+    if ($LASTEXITCODE -ne 0) { throw "Could not fetch pinned upstream revision $revision." }
+    & $gitCommand.Source -C $Checkout checkout --detach $revision
+    if ($LASTEXITCODE -ne 0) { throw "Could not check out pinned upstream revision $revision." }
 }
 
-$head = (git -C $Checkout rev-parse HEAD).Trim()
-if ($LASTEXITCODE -ne 0 -or $head -ne $revision) {
+$headOutput = & $gitCommand.Source -C $Checkout rev-parse --verify 'HEAD^{commit}' 2>$null
+if ($LASTEXITCODE -ne 0) { throw "Checkout is not a valid Git worktree: $Checkout" }
+$head = ($headOutput | Out-String).Trim()
+if ($head -cne $revision) {
     throw "Expected upstream revision $revision; found $head. Use a fresh checkout or pass -Checkout."
 }
 
-# Make reruns safe: recognize an already applied patch, otherwise validate and apply it.
-git -C $Checkout apply --reverse --check $patch 2>$null
-if ($LASTEXITCODE -ne 0) {
-    git -C $Checkout apply --check $patch
-    if ($LASTEXITCODE -ne 0) { throw 'The integration patch does not apply cleanly to this checkout.' }
-    git -C $Checkout apply $patch
-    if ($LASTEXITCODE -ne 0) { throw 'Could not apply the GameBox integration patch.' }
+foreach ($patch in $patches) {
+    & $gitCommand.Source -C $Checkout apply --ignore-space-change --reverse --check $patch 2>$null
+    $reverseExit = $LASTEXITCODE
+    & $gitCommand.Source -C $Checkout apply --ignore-space-change --check $patch 2>$null
+    $forwardExit = $LASTEXITCODE
+
+    if ($reverseExit -eq 0 -and $forwardExit -ne 0) {
+        Write-Host "Already applied: $(Split-Path -Leaf $patch)"
+        continue
+    }
+    if ($forwardExit -eq 0 -and $reverseExit -ne 0) {
+        & $gitCommand.Source -C $Checkout apply --ignore-space-change $patch
+        if ($LASTEXITCODE -ne 0) { throw "Could not apply patch: $patch" }
+        Write-Host "Applied: $(Split-Path -Leaf $patch)"
+        continue
+    }
+    if ($forwardExit -eq 0 -and $reverseExit -eq 0) {
+        throw "Patch state is ambiguous (both forward and reverse checks pass): $patch"
+    }
+    throw "Patch neither applies nor appears fully applied at pinned revision ${revision}: ${patch}. Use a fresh checkout; local edits may conflict."
 }
 
 $jdk = 'C:\Program Files\Eclipse Adoptium\jdk-17.0.21.10002-hotspot'
