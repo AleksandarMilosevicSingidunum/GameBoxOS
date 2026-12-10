@@ -305,8 +305,23 @@ try {
         )
     }
     if (-not $IsWindows) { & chmod +x $wrapper }
-    & $wrapper @gradleArgs
-    if ($LASTEXITCODE -ne 0) { throw 'Merged GameBox build failed.' }
+    $gradleExitCode = 1
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        $gradleLog = Join-Path $Checkout ".gamebox-gradle-attempt-$attempt.log"
+        [System.IO.File]::WriteAllText($gradleLog, '')
+        & $wrapper @gradleArgs 2>&1 | Tee-Object -FilePath $gradleLog
+        $gradleExitCode = $LASTEXITCODE
+        if ($gradleExitCode -eq 0) { break }
+
+        $gradleOutput = Get-Content -LiteralPath $gradleLog -Raw
+        $rateLimited = $gradleOutput -match '(?i)(HTTP\s*429|status code 429|Too Many Requests)'
+        if (-not $rateLimited -or $attempt -eq 3) { throw 'Merged GameBox build failed.' }
+
+        $delaySeconds = 15 * $attempt
+        Write-Warning "Maven returned HTTP 429. Retrying merged Gradle build in $delaySeconds seconds (attempt $($attempt + 1) of 3)."
+        Start-Sleep -Seconds $delaySeconds
+    }
+    if ($gradleExitCode -ne 0) { throw 'Merged GameBox build failed.' }
     $buildTypeLower = $BuildType.ToLowerInvariant()
     $apk = Join-Path $Checkout "app/build/outputs/apk/full/$buildTypeLower/app-full-arm64-v8a-$buildTypeLower.apk"
     if (-not (Test-Path $apk)) { throw "Build completed but APK was not found: $apk" }

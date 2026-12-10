@@ -127,6 +127,7 @@ jobs:
         with:
           gradle-version: "wrapper"
           cache-provider: basic
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Build and test the pinned merged app
         shell: pwsh
