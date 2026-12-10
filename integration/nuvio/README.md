@@ -6,11 +6,17 @@ This integration layers GameBox Gaming into the pinned TV host and applies GameB
 
 On Windows, install Temurin/OpenJDK 17, Go 1.21 or newer, Android SDK Platform 36, and Android NDK `29.0.14206865`. Gradle downloads the pinned Go 1.27.3 toolchain and Go modules on the first native build, so network access is required. If Go is installed outside `PATH`, set `NUVIO_GO` to the full path of `go.exe`.
 
+The same script supports Linux CI. CI builds the merged `fullDebug` flavor and runs the focused launcher, controller-navigation, and GameBox legacy-channel regression tests with `-RunGameBoxTests`. Production packaging uses `-BuildType Release -RunGameBoxTests -VersionCode <monotonic-code> -VersionName <release-tag>` and requires `GAMEBOX_RELEASE_STORE_FILE`, `GAMEBOX_RELEASE_STORE_PASSWORD`, `GAMEBOX_RELEASE_KEY_ALIAS`, and `GAMEBOX_RELEASE_KEY_PASSWORD` (the workflow maps these from the protected GameBox signing secrets). Only the merged `fullRelease` artifact is eligible for production publishing.
+
+The merged build requires `allowBackup=false` in the pinned host manifest and applies GameBox's explicit legacy, cloud-backup, and device-transfer exclusion rules. Private app data and imported game files are not implicitly restored by Android. Use GameBox's supported export flow when migrating user data.
+
 Then run from the project root:
 
 ```powershell
 .\integration\nuvio\Build-GameBox.ps1
 ```
+
+To validate the pinned checkout and all applied patches without starting Gradle, run `./integration/nuvio/Build-GameBox.ps1 -Checkout <fresh-path> -PrepareOnly`.
 
 To install the debug build on a connected HONOR, use the same script with `-Install`:
 

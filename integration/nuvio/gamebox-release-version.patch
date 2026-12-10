@@ -1,0 +1,18 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -466,4 +466,14 @@
+     android.sourceSets.getByName("release").res.srcDir("src/livetvTest/res")
+ }
+ 
++// GameBox CI/release builds supply their own monotonic version from the root release tooling.
++(findProperty("gameBoxVersionCode") as String?)?.takeIf { it.isNotBlank() }?.let { value ->
++    val parsed = value.toIntOrNull() ?: error("gameBoxVersionCode must be an integer")
++    require(parsed > 0) { "gameBoxVersionCode must be positive" }
++    android.defaultConfig.versionCode = parsed
++}
++(findProperty("gameBoxVersionName") as String?)?.takeIf { it.isNotBlank() }?.let { value ->
++    require(value.matches(Regex("[A-Za-z0-9.+_-]{1,64}"))) { "gameBoxVersionName contains unsupported characters" }
++    android.defaultConfig.versionName = value
++}
+ androidComponents {

@@ -21,7 +21,7 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     env:
       RELEASE_TAG: ${{ inputs.tag }}
       ROLLBACK_TAG: ${{ inputs.rollback_tag }}
@@ -73,9 +73,14 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.23.x"
+          cache: false
+
       - uses: android-actions/setup-android@v4
         with:
-          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0 ndk;29.0.14206865"
 
       - uses: gradle/actions/setup-gradle@v6
         with:
@@ -92,17 +97,31 @@ jobs:
           echo "GAMEBOX_KEYSTORE_PATH=$RUNNER_TEMP/gamebox-release.keystore" >> "$GITHUB_ENV"
 
       - name: Test and build signed release
-        run: bash ./gradlew --no-daemon testDebugUnitTest assembleRelease
+        shell: pwsh
+        run: ./integration/nuvio/Build-GameBox.ps1 -Checkout "$env:RUNNER_TEMP/gamebox-nuvio" -BuildType Release -RunGameBoxTests -VersionCode "$env:GAMEBOX_VERSION_CODE" -VersionName "$env:RELEASE_TAG"
 
-      - name: Verify signed APK and checksum
+      - name: Verify merged signed APK, version, and checksum
         shell: bash
         run: |
           asset="GameBoxOS-$RELEASE_TAG.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$asset"
-          jarsigner -verify -strict "$asset"
+          merged="$RUNNER_TEMP/gamebox-nuvio/app/build/outputs/apk/full/release/app-full-arm64-v8a-release.apk"
+          test -s "$merged"
+          cp "$merged" "$asset"
+          build_tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$build_tools/apksigner" verify --verbose --print-certs "$asset"
+          badging="$("$build_tools/aapt" dump badging "$asset")"
+          grep -q "package: name='com.gamebox.os' versionCode='$GAMEBOX_VERSION_CODE' versionName='$RELEASE_TAG'" <<< "$badging"
+          manifest="$("$build_tools/aapt" dump xmltree "$asset" AndroidManifest.xml)"
+          grep -q 'android:allowBackup.*false' <<< "$manifest"
+          grep -q 'android:fullBackupContent' <<< "$manifest"
+          grep -q 'android:dataExtractionRules' <<< "$manifest"
+          unzip -l "$asset" | grep -q 'res/xml/backup_rules.xml'
+          unzip -l "$asset" | grep -q 'res/xml/data_extraction_rules.xml'
           sha256sum "$asset" > "$asset.sha256"
           sha256sum --check "$asset.sha256"
-          python scripts/create-apk-manifest.py "$asset" "$RELEASE_TAG" PRODUCTION "GameBoxOS-$RELEASE_TAG-manifest.json" "$ROLLBACK_TAG" --source-commit "$GITHUB_SHA" --signing "production-keystore"
+          integration_revision="$(git -C "$RUNNER_TEMP/gamebox-nuvio" rev-parse HEAD)"
+          patch_digest="$(find integration/nuvio -maxdepth 1 -name '*.patch' -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          python scripts/create-apk-manifest.py "$asset" "$RELEASE_TAG" PRODUCTION "GameBoxOS-$RELEASE_TAG-manifest.json" "$ROLLBACK_TAG" --source-commit "$GITHUB_SHA" --signing "production-keystore" --integration-revision "$integration_revision" --integration-patch-sha256 "$patch_digest"
           test -s "GameBoxOS-$RELEASE_TAG-manifest.json"
 
       - name: Upload signed release

@@ -53,6 +53,22 @@ class CreateApkManifestTest(unittest.TestCase):
         self.assertEqual("0123456789abcdef", manifest["sourceCommit"])
         self.assertEqual("Android debug key", manifest["signing"])
 
+    def test_merged_release_manifest_records_pinned_integration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            artifact = pathlib.Path(directory) / "app.apk"
+            artifact.write_bytes(b"merged release")
+            manifest = create_manifest(
+                artifact,
+                "v1.0.0",
+                "PRODUCTION",
+                "v0.9.0",
+                integration_revision="ABCDEF1234567",
+                integration_patch_sha256="a" * 64,
+            )
+
+        self.assertEqual("abcdef1234567", manifest["integrationRevision"])
+        self.assertEqual("a" * 64, manifest["integrationPatchSha256"])
+
     def test_rejects_malformed_provenance_metadata(self):
         with tempfile.TemporaryDirectory() as directory:
             artifact = pathlib.Path(directory) / "app.apk"
@@ -62,6 +78,8 @@ class CreateApkManifestTest(unittest.TestCase):
                 create_manifest(artifact, "v1.0.0-alpha.1", "PREVIEW", source_commit="not-a-sha")
             with self.assertRaises(ValueError):
                 create_manifest(artifact, "v1.0.0-alpha.1", "PREVIEW", signing=" ")
+            with self.assertRaises(ValueError):
+                create_manifest(artifact, "v1.0.0-alpha.1", "PREVIEW", integration_revision="abc")
 
     def test_production_requires_stable_tag_and_distinct_rollback(self):
         with tempfile.TemporaryDirectory() as directory:

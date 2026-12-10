@@ -27,16 +27,10 @@ commercial game binaries and unauthorized provider downloads are excluded.
 
 This repository is an active pre-1.0 implementation of the August 2026 **GameBox Development Blueprint**. The blueprint is a six-month working plan, not a claim that every item is already complete.
 
-Status as of 29 October 2026:
-
-Recent implementation, verification, and open hardware gates are tracked in the
-[project roadmap](ROADMAP.md). The Android Gradle Wrapper is pinned to 9.7.1;
-the current JVM run passed 816 tests (0 failures, 0 errors, 1 skipped), and the
-instrumentation APK compiled. The Windows core self-check and WPF build also
-passed. At the latest device check, the Honor Magic6 Pro remained ADB-connected
-but its HDMI projection had disconnected. Physical-controller acceptance and
-the live Vimm download-to-import flow remain unverified; this is not a
-release-completion claim.
+See [current release status](docs/PROJECT_STATUS.md) for the latest build,
+test, and device-acceptance evidence. Historical implementation notes remain
+in the [project roadmap](ROADMAP.md); neither build success nor emulator
+captures substitute for physical HONOR-to-TV acceptance.
 
 | Blueprint area | Status | Current implementation |
 | --- | --- | --- |

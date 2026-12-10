@@ -1,12 +1,18 @@
 [CmdletBinding()]
 param(
-    [string]$Checkout = (Join-Path $PSScriptRoot '..\..\tmp\nuvio-upstream'),
+    [string]$Checkout = (Join-Path $PSScriptRoot '../../tmp/nuvio-upstream'),
+    [switch]$PrepareOnly,
     [switch]$Install,
-    [string]$DeviceSerial
+    [string]$DeviceSerial,
+    [ValidateSet('Debug', 'Release')]
+    [string]$BuildType = 'Debug',
+    [switch]$RunGameBoxTests,
+    [string]$VersionCode,
+    [string]$VersionName
 )
 
 $ErrorActionPreference = 'Stop'
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $Checkout = [System.IO.Path]::GetFullPath($Checkout)
 $revision = 'b7028012fbc19379974a005ae3ae79ac6787822d'
 $upstream = 'https://github.com/Br0ck25/NuvioTVLauncher.git'
@@ -18,7 +24,8 @@ $patches = @(
     (Join-Path $PSScriptRoot 'gamebox-remote.patch'),
     (Join-Path $PSScriptRoot 'gamebox-catalog-fixture.patch'),
     (Join-Path $PSScriptRoot 'gamebox-external-display-manifest.patch'),
-    (Join-Path $PSScriptRoot 'gamebox-external-display.patch')
+    (Join-Path $PSScriptRoot 'gamebox-external-display.patch'),
+    (Join-Path $PSScriptRoot 'gamebox-release-version.patch')
 )
 
 foreach ($patch in $patches) {
@@ -54,13 +61,18 @@ $patchHashes = @($patches | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algo
 $patchTargets = @($patches | ForEach-Object {
     Select-String -LiteralPath $_ -Pattern '^\+\+\+ b/(.+)$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
 } | Sort-Object -Unique)
+$managedTargets = $patchTargets + @(
+    'app/src/main/AndroidManifest.xml',
+    'app/src/main/res/xml/backup_rules.xml',
+    'app/src/main/res/xml/data_extraction_rules.xml'
+)
 $prepared = $false
 if (Test-Path -LiteralPath $statePath -PathType Leaf) {
     $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
     $validState = $state.Revision -ceq $revision -and
         (Compare-Object -ReferenceObject $patchHashes -DifferenceObject @($state.PatchHashes) -SyncWindow 0).Count -eq 0 -and
         $state.HomebrewHash -ceq '97c1757ffd6a5bc1a591809b2b0f8988741f61f6abd82889c148ecae8a2f471f'
-    foreach ($relativePath in $patchTargets + 'app/src/main/AndroidManifest.xml') {
+    foreach ($relativePath in $managedTargets) {
         $target = Join-Path $Checkout $relativePath
         $expectedHash = $state.TargetHashes.PSObject.Properties[$relativePath].Value
         if (-not $expectedHash -or -not (Test-Path -LiteralPath $target -PathType Leaf) -or
@@ -102,21 +114,52 @@ if (-not $prepared) {
 
 # GameBox creates scoped URIs with the `.files` authority; Nuvio also uses
 # `.fileprovider` for APK installs and subtitle caches. Android accepts both.
-$mergedManifest = Join-Path $Checkout 'app\src\main\AndroidManifest.xml'
+$mergedManifest = Join-Path $Checkout 'app/src/main/AndroidManifest.xml'
 $manifestText = [System.IO.File]::ReadAllText($mergedManifest)
 $gameBoxProviderAuthority = 'android:authorities="${applicationId}.files;${applicationId}.fileprovider"'
 $nuvioProviderAuthority = 'android:authorities="${applicationId}.fileprovider"'
 if ($manifestText.Contains($nuvioProviderAuthority)) {
     $manifestText = $manifestText.Replace($nuvioProviderAuthority, $gameBoxProviderAuthority)
-    [System.IO.File]::WriteAllText($mergedManifest, $manifestText)
 } elseif (-not $manifestText.Contains($gameBoxProviderAuthority)) {
     throw 'The merged app FileProvider declaration changed; cannot register both Nuvio and GameBox URI authorities.'
 }
 
+# Disable Android cloud and device-to-device backup for GameBox's private state.
+$backupReferences = @(
+    'android:fullBackupContent="@xml/backup_rules"',
+    'android:dataExtractionRules="@xml/data_extraction_rules"'
+)
+$backupAnchor = 'android:allowBackup="false"'
+if (-not $manifestText.Contains($backupAnchor)) {
+    throw 'The merged app no longer disables Android backup; refusing to build without an explicit data policy.'
+}
+$backupReferenceCount = @($backupReferences | Where-Object { $manifestText.Contains($_) }).Count
+if ($backupReferenceCount -eq 0) {
+    $backupDeclarations = @(
+        $backupAnchor,
+        '        android:fullBackupContent="@xml/backup_rules"',
+        '        android:dataExtractionRules="@xml/data_extraction_rules"'
+    ) -join [Environment]::NewLine
+    $manifestText = $manifestText.Replace($backupAnchor, $backupDeclarations)
+} elseif ($backupReferenceCount -ne $backupReferences.Count) {
+    throw 'The merged app has a partial Android backup policy; inspect its manifest before building.'
+}
+[System.IO.File]::WriteAllText($mergedManifest, $manifestText)
+
+foreach ($policyFile in @('backup_rules.xml', 'data_extraction_rules.xml')) {
+    $policySource = Join-Path $repoRoot "app/src/main/res/xml/$policyFile"
+    $policyTarget = Join-Path $Checkout "app/src/main/res/xml/$policyFile"
+    if (-not (Test-Path -LiteralPath $policySource -PathType Leaf)) {
+        throw "GameBox backup policy is missing: $policySource"
+    }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $policyTarget) | Out-Null
+    Copy-Item -LiteralPath $policySource -Destination $policyTarget -Force
+}
+
 # The metadata fixture includes Galaxy Patrol, and GameBox's authorized-homebrew
 # installer reads the matching MIT demo ROM from this asset path.
-$homebrewSource = Join-Path $repoRoot 'app\src\main\assets\downloads\galaxy-patrol.nes'
-$homebrewTarget = Join-Path $Checkout 'app\src\main\assets\downloads\galaxy-patrol.nes'
+$homebrewSource = Join-Path $repoRoot 'app/src/main/assets/downloads/galaxy-patrol.nes'
+$homebrewTarget = Join-Path $Checkout 'app/src/main/assets/downloads/galaxy-patrol.nes'
 if (-not (Test-Path -LiteralPath $homebrewSource -PathType Leaf)) {
     throw "The bundled Galaxy Patrol homebrew fixture is missing: $homebrewSource"
 }
@@ -129,7 +172,7 @@ Copy-Item -LiteralPath $homebrewSource -Destination $homebrewTarget -Force
 
 if (-not $prepared) {
     $targetHashes = @{}
-    foreach ($relativePath in $patchTargets + 'app/src/main/AndroidManifest.xml') {
+    foreach ($relativePath in $managedTargets) {
         $targetHashes[$relativePath] = (Get-FileHash -LiteralPath (Join-Path $Checkout $relativePath) -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     [ordered]@{
@@ -140,21 +183,29 @@ if (-not $prepared) {
     } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $statePath -Encoding UTF8
 }
 
-$jdk = 'C:\Program Files\Eclipse Adoptium\jdk-17.0.21.10002-hotspot'
-if (-not (Test-Path (Join-Path $jdk 'bin\java.exe'))) {
-    $jdk = $env:JAVA_HOME
+if ($PrepareOnly) {
+    Write-Host "Prepared pinned GameBox integration at $revision."
+    return
 }
-if (-not $jdk -or -not (Test-Path (Join-Path $jdk 'bin\java.exe'))) {
+
+$javaBinary = if ($IsWindows) { 'java.exe' } else { 'java' }
+$jdk = $env:JAVA_HOME
+if ($IsWindows -and (-not $jdk -or -not (Test-Path (Join-Path $jdk "bin/$javaBinary")))) {
+    $jdk = 'C:/Program Files/Eclipse Adoptium/jdk-17.0.21.10002-hotspot'
+}
+if (-not $jdk -or -not (Test-Path (Join-Path $jdk "bin/$javaBinary"))) {
     throw 'Install a Java 17 JDK and set JAVA_HOME before building.'
 }
-$sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
-$adb = Join-Path $sdk 'platform-tools\adb.exe'
-if (-not (Test-Path $adb)) {
+$sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } elseif ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } elseif ($IsWindows) { Join-Path $env:LOCALAPPDATA 'Android/Sdk' } else { Join-Path $HOME 'Android/Sdk' }
+$adbName = if ($IsWindows) { 'adb.exe' } else { 'adb' }
+$adb = Join-Path $sdk "platform-tools/$adbName"
+if ($Install -and -not (Test-Path $adb)) {
     throw "Android SDK was not found at $sdk. Set ANDROID_HOME."
 }
 
 $installDeviceSerial = $null
 if ($Install) {
+    if ($BuildType -ne 'Debug') { throw 'Device installation is supported only for debug builds.' }
     $deviceLines = @(& $adb devices -l | Select-Object -Skip 1 | Where-Object { $_ -match '^\S+\s+device(?:\s|$)' })
     if ($LASTEXITCODE -ne 0) { throw 'Could not query ADB devices.' }
     if ($DeviceSerial) {
@@ -183,7 +234,8 @@ if ($Install) {
 }
 
 $env:JAVA_HOME = $jdk
-$env:PATH = "$jdk\bin;$env:PATH"
+$pathSeparator = [System.IO.Path]::PathSeparator
+$env:PATH = "$(Join-Path $jdk 'bin')$pathSeparator$env:PATH"
 $env:ANDROID_HOME = $sdk
 $env:ANDROID_SDK_ROOT = $sdk
 $goCommand = if ($env:NUVIO_GO) {
@@ -192,7 +244,7 @@ $goCommand = if ($env:NUVIO_GO) {
     Get-Command go -ErrorAction SilentlyContinue
 }
 if (-not $goCommand) {
-    $installedGo = Join-Path $env:ProgramFiles 'Go\bin\go.exe'
+    $installedGo = if ($IsWindows) { Join-Path $env:ProgramFiles 'Go/bin/go.exe' } else { '/usr/local/go/bin/go' }
     if (Test-Path $installedGo) { $goCommand = Get-Item $installedGo }
 }
 if (-not $goCommand) {
@@ -207,14 +259,56 @@ if ($LASTEXITCODE -ne 0 -or $goVersion -notmatch '^go version go1\.(\d+)') {
 if ([int]$Matches[1] -lt 21) {
     throw "Go 1.21 or newer is required for the pinned native build; found $goVersion"
 }
-if (-not (Test-Path (Join-Path $sdk 'ndk\29.0.14206865'))) {
+if (-not (Test-Path (Join-Path $sdk 'ndk/29.0.14206865'))) {
     throw "Android NDK 29.0.14206865 is required. Install it from Android Studio > SDK Manager > SDK Tools."
 }
 Push-Location $Checkout
 try {
-    & .\gradlew.bat :app:assembleFullDebug '-PgameBoxDebugAppId=com.gamebox.os.nuviointegration' '-PlivetvTestBuild=true'
+    $wrapper = if ($IsWindows) { Join-Path $Checkout 'gradlew.bat' } else { Join-Path $Checkout 'gradlew' }
+    $task = ":app:assembleFull$BuildType"
+    $gradleArgs = @('--no-daemon', $task)
+    if ($BuildType -eq 'Debug') {
+        $gradleArgs += @('-PgameBoxDebugAppId=com.gamebox.os.nuviointegration', '-PlivetvTestBuild=true')
+    } else {
+        if (-not $VersionCode -or $VersionCode -notmatch '^[1-9][0-9]{0,9}$') { throw 'Release builds require a positive -VersionCode.' }
+        if ([long]$VersionCode -gt 2100000000) { throw 'Release versionCode exceeds Android supported maximum.' }
+        if (-not $VersionName) { throw 'Release builds require -VersionName.' }
+        $gradleArgs += @("-PgameBoxVersionCode=$VersionCode", "-PgameBoxVersionName=$VersionName")
+        $env:GAMEBOX_RELEASE_STORE_FILE = if ($env:GAMEBOX_RELEASE_STORE_FILE) { $env:GAMEBOX_RELEASE_STORE_FILE } else { $env:GAMEBOX_KEYSTORE_PATH }
+        $env:GAMEBOX_RELEASE_STORE_PASSWORD = if ($env:GAMEBOX_RELEASE_STORE_PASSWORD) { $env:GAMEBOX_RELEASE_STORE_PASSWORD } else { $env:GAMEBOX_KEYSTORE_PASSWORD }
+        $env:GAMEBOX_RELEASE_KEY_ALIAS = if ($env:GAMEBOX_RELEASE_KEY_ALIAS) { $env:GAMEBOX_RELEASE_KEY_ALIAS } else { $env:GAMEBOX_KEY_ALIAS }
+        $env:GAMEBOX_RELEASE_KEY_PASSWORD = if ($env:GAMEBOX_RELEASE_KEY_PASSWORD) { $env:GAMEBOX_RELEASE_KEY_PASSWORD } else { $env:GAMEBOX_KEY_PASSWORD }
+        foreach ($name in @('GAMEBOX_RELEASE_STORE_FILE', 'GAMEBOX_RELEASE_STORE_PASSWORD', 'GAMEBOX_RELEASE_KEY_ALIAS', 'GAMEBOX_RELEASE_KEY_PASSWORD')) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) { throw "Missing release signing setting: $name" }
+        }
+    }
+    if ($RunGameBoxTests) {
+        $gradleArgs += @(
+            ':app:testFullDebugUnitTest',
+            '--tests', 'com.nuvio.tv.core.launcher.AccessibilityWatchdogBackoffTest',
+            '--tests', 'com.nuvio.tv.core.launcher.AppCustomisationTest',
+            '--tests', 'com.nuvio.tv.core.launcher.AppOrderTest',
+            '--tests', 'com.nuvio.tv.core.launcher.ButtonActionExecutorTest',
+            '--tests', 'com.nuvio.tv.core.launcher.ButtonMappingEngineTest',
+            '--tests', 'com.nuvio.tv.core.launcher.HomeButtonRegressionTest',
+            '--tests', 'com.nuvio.tv.core.launcher.HomeCapabilityPolicyTest',
+            '--tests', 'com.nuvio.tv.core.launcher.HomeFallbackPolicyTest',
+            '--tests', 'com.nuvio.tv.core.launcher.HomeForegroundDeliveryTest',
+            '--tests', 'com.nuvio.tv.core.launcher.HomeKeyGestureTest',
+            '--tests', 'com.nuvio.tv.core.launcher.LauncherCapabilitiesTest',
+            '--tests', 'com.nuvio.tv.core.launcher.LauncherHomeRequestTest',
+            '--tests', 'com.nuvio.tv.core.launcher.LauncherManifestTest',
+            '--tests', 'com.nuvio.tv.core.launcher.LauncherSetupCommandsTest',
+            '--tests', 'com.nuvio.tv.core.launcher.LauncherSetupTest',
+            '--tests', 'com.nuvio.tv.livetv.data.LegacyGameBoxChannelMatcherTest',
+            '--tests', 'com.nuvio.tv.livetv.home.LauncherRowsProfileTest'
+        )
+    }
+    if (-not $IsWindows) { & chmod +x $wrapper }
+    & $wrapper @gradleArgs
     if ($LASTEXITCODE -ne 0) { throw 'Merged GameBox build failed.' }
-    $apk = Join-Path $Checkout 'app\build\outputs\apk\full\debug\app-full-arm64-v8a-debug.apk'
+    $buildTypeLower = $BuildType.ToLowerInvariant()
+    $apk = Join-Path $Checkout "app/build/outputs/apk/full/$buildTypeLower/app-full-arm64-v8a-$buildTypeLower.apk"
     if (-not (Test-Path $apk)) { throw "Build completed but APK was not found: $apk" }
     Write-Host "Merged APK: $apk"
     if ($Install) {

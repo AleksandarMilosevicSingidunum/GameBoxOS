@@ -22,6 +22,8 @@ def create_manifest(
     rollback_tag: str | None = None,
     source_commit: str | None = None,
     signing: str | None = None,
+    integration_revision: str | None = None,
+    integration_patch_sha256: str | None = None,
 ) -> dict[str, object]:
     artifact = Path(artifact_path)
     if not artifact.is_file():
@@ -42,6 +44,12 @@ def create_manifest(
         raise ValueError("source commit must be a hexadecimal Git commit id")
     if signing is not None and not signing.strip():
         raise ValueError("signing metadata must not be blank")
+    if integration_revision is not None and not re.fullmatch(r"[0-9a-fA-F]{7,64}", integration_revision):
+        raise ValueError("integration revision must be a hexadecimal Git commit id")
+    if integration_patch_sha256 is not None and not re.fullmatch(r"[0-9a-fA-F]{64}", integration_patch_sha256):
+        raise ValueError("integration patch digest must be a SHA-256 hex digest")
+    if (integration_revision is None) != (integration_patch_sha256 is None):
+        raise ValueError("integration revision and patch digest must be supplied together")
     digest = hashlib.sha256()
     size = 0
     with artifact.open("rb") as stream:
@@ -61,6 +69,9 @@ def create_manifest(
         manifest["sourceCommit"] = source_commit.lower()
     if signing:
         manifest["signing"] = signing.strip()
+    if integration_revision:
+        manifest["integrationRevision"] = integration_revision.lower()
+        manifest["integrationPatchSha256"] = integration_patch_sha256.lower()
     return manifest
 
 
@@ -72,9 +83,12 @@ def write_manifest(
     rollback_tag: str | None = None,
     source_commit: str | None = None,
     signing: str | None = None,
+    integration_revision: str | None = None,
+    integration_patch_sha256: str | None = None,
 ) -> None:
     manifest = create_manifest(
-        artifact_path, release_tag, channel, rollback_tag, source_commit, signing
+        artifact_path, release_tag, channel, rollback_tag, source_commit, signing,
+        integration_revision, integration_patch_sha256
     )
     Path(output_path).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
@@ -88,6 +102,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("rollback_tag", nargs="?")
     parser.add_argument("--source-commit")
     parser.add_argument("--signing")
+    parser.add_argument("--integration-revision")
+    parser.add_argument("--integration-patch-sha256")
     args = parser.parse_args(argv)
     try:
         write_manifest(
@@ -98,6 +114,8 @@ def main(argv: list[str]) -> int:
             rollback_tag=args.rollback_tag or None,
             source_commit=args.source_commit,
             signing=args.signing,
+            integration_revision=args.integration_revision,
+            integration_patch_sha256=args.integration_patch_sha256,
         )
     except ValueError as error:
         print(str(error), file=sys.stderr)

@@ -9,6 +9,7 @@ on:
     branches:
       - main
       - feature/day-zero-shell
+      - feature/external-display-integration
   pull_request:
     branches:
       - main
@@ -101,6 +102,62 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  merged-gamebox:
+    name: Merged GameBox Gaming + TV
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.23.x"
+          cache: false
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0 ndk;29.0.14206865"
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "wrapper"
+          cache-provider: basic
+
+      - name: Build and test the pinned merged app
+        shell: pwsh
+        run: ./integration/nuvio/Build-GameBox.ps1 -Checkout "$env:RUNNER_TEMP/gamebox-nuvio" -RunGameBoxTests
+
+      - name: Record merged APK checksum and upstream revision
+        shell: bash
+        run: |
+          apk="$RUNNER_TEMP/gamebox-nuvio/app/build/outputs/apk/full/debug/app-full-arm64-v8a-debug.apk"
+          test -s "$apk"
+          build_tools="$ANDROID_HOME/build-tools/36.0.0"
+          manifest="$("$build_tools/aapt" dump xmltree "$apk" AndroidManifest.xml)"
+          grep -q 'android:allowBackup.*false' <<< "$manifest"
+          grep -q 'android:fullBackupContent' <<< "$manifest"
+          grep -q 'android:dataExtractionRules' <<< "$manifest"
+          unzip -l "$apk" | grep -q 'res/xml/backup_rules.xml'
+          unzip -l "$apk" | grep -q 'res/xml/data_extraction_rules.xml'
+          sha256sum "$apk" > "$apk.sha256"
+          git -C "$RUNNER_TEMP/gamebox-nuvio" rev-parse HEAD > "$RUNNER_TEMP/gamebox-nuvio/upstream-revision.txt"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gamebox-merged-debug-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/gamebox-nuvio/app/build/outputs/apk/full/debug/app-full-arm64-v8a-debug.apk
+            ${{ runner.temp }}/gamebox-nuvio/app/build/outputs/apk/full/debug/app-full-arm64-v8a-debug.apk.sha256
+            ${{ runner.temp }}/gamebox-nuvio/upstream-revision.txt
+            ${{ runner.temp }}/gamebox-nuvio/app/build/test-results/testFullDebugUnitTest/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
   visual-qa:
     name: UI screenshots (${{ matrix.profile }})
     needs: test
