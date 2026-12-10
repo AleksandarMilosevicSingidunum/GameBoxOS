@@ -48,7 +48,7 @@ import com.gamebox.os.domain.DownloadStatus
 import com.gamebox.os.importer.BrowserDownloadStatus
 
 internal enum class Destination(val title: String) {
-    HOME("Overview"), LIBRARY("Library"), STORE("Store"), DOWNLOADS("Downloads"),
+    HOME("Home"), LIBRARY("Library"), STORE("Store"), DOWNLOADS("Downloads"),
     MEDIA("Media"), PC("PC"), SETTINGS("Settings")
 }
 
