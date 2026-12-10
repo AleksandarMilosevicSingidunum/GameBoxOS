@@ -133,7 +133,7 @@ jobs:
         shell: pwsh
         run: ./integration/nuvio/Build-GameBox.ps1 -Checkout "$env:RUNNER_TEMP/gamebox-nuvio" -RunGameBoxTests
 
-      - name: Record merged APK checksum and upstream revision
+      - name: Record merged APK provenance
         shell: bash
         run: |
           apk="$RUNNER_TEMP/gamebox-nuvio/app/build/outputs/apk/full/debug/app-full-arm64-v8a-debug.apk"
@@ -146,8 +146,17 @@ jobs:
           resources="$("$build_tools/aapt" dump resources "$apk")"
           grep -q 'xml/backup_rules' <<< "$resources"
           grep -q 'xml/data_extraction_rules' <<< "$resources"
-          sha256sum "$apk" > "$apk.sha256"
-          git -C "$RUNNER_TEMP/gamebox-nuvio" rev-parse HEAD > "$RUNNER_TEMP/gamebox-nuvio/upstream-revision.txt"
+          apk_sha256="$(sha256sum "$apk" | tee "$apk.sha256" | cut -d' ' -f1)"
+          upstream_revision="$(git -C "$RUNNER_TEMP/gamebox-nuvio" rev-parse HEAD)"
+          printf '%s\n' "$upstream_revision" > "$RUNNER_TEMP/gamebox-nuvio/upstream-revision.txt"
+          package_version="$("$build_tools/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)' versionCode='\([^']*\)' versionName='\([^']*\)'.*/\1 \2 \3/p")"
+          {
+            echo '### Merged GameBox debug build'
+            echo "- Source commit: \`$GITHUB_SHA\`"
+            echo "- Pinned integration revision: \`$upstream_revision\`"
+            echo "- App package and version: \`$package_version\`"
+            echo "- APK SHA-256: \`$apk_sha256\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7
         with:
