@@ -1,0 +1,157 @@
+diff --git a/app/src/main/assets/catalog/authorized-fixture.json b/app/src/main/assets/catalog/authorized-fixture.json
+new file mode 100644
+index 000000000..55264dbb6
+--- /dev/null
++++ b/app/src/main/assets/catalog/authorized-fixture.json
+@@ -0,0 +1,151 @@
++{
++  "schemaVersion": 1,
++  "provider": {
++    "id": "gamebox-fixture",
++    "displayName": "GameBox Starter Catalog"
++  },
++  "games": [
++    {
++      "id": "celeste",
++      "title": "Celeste Classic",
++      "platform": "Homebrew",
++      "year": 2015,
++      "genre": "Platformer",
++      "sizeMb": 32,
++      "contentPolicy": "freeware",
++      "artworkUrl": "https://upload.wikimedia.org/wikipedia/commons/8/8e/CelesteClassic.png",
++      "description": "A precision platforming adventure.",
++      "players": "1",
++      "language": "English",
++      "region": "Worldwide"
++    },
++    {
++      "id": "cave-story",
++      "title": "Cave Story",
++      "platform": "Retro",
++      "year": 2004,
++      "genre": "Adventure",
++      "sizeMb": 18,
++      "contentPolicy": "freeware",
++      "artworkUrl": "https://thumbnails.libretro.com/Nintendo%20-%20Nintendo%203DS/Named_Boxarts/Cave%20Story%20%28USA%29.png",
++      "description": "A compact freeware adventure classic.",
++      "players": "1",
++      "language": "English",
++      "region": "Worldwide"
++    },
++    {
++      "id": "openarena",
++      "title": "OpenArena",
++      "platform": "Android",
++      "year": 2012,
++      "genre": "Arena FPS",
++      "sizeMb": 480,
++      "contentPolicy": "open-source"
++    },
++    {
++      "id": "supertuxkart",
++      "title": "SuperTuxKart",
++      "platform": "Android",
++      "year": 2025,
++      "genre": "Racing",
++      "sizeMb": 820,
++      "contentPolicy": "open-source"
++    },
++    {
++      "id": "freedoom",
++      "title": "Freedoom",
++      "platform": "Homebrew",
++      "year": 2024,
++      "genre": "FPS",
++      "sizeMb": 45,
++      "contentPolicy": "freeware"
++    },
++    {
++      "id": "luanti",
++      "title": "Luanti",
++      "platform": "Android",
++      "year": 2026,
++      "genre": "Sandbox",
++      "sizeMb": 210,
++      "contentPolicy": "open-source"
++    },
++    {
++      "id": "openmw",
++      "title": "OpenMW",
++      "platform": "Source Port",
++      "year": 2026,
++      "genre": "RPG",
++      "sizeMb": 155,
++      "contentPolicy": "open-source"
++    },
++    {
++      "id": "galaxy-patrol",
++      "title": "Galaxy Patrol",
++      "platform": "Retro",
++      "year": 2018,
++      "genre": "Arcade",
++      "sizeMb": 1,
++      "contentPolicy": "MIT-licensed-homebrew"
++    },
++    {
++      "id": "rkanoid-gba",
++      "title": "@rkanoid (GBA homebrew)",
++      "platform": "GBA",
++      "year": 2022,
++      "genre": "Arcade",
++      "sizeMb": 1,
++      "contentPolicy": "MIT-licensed-homebrew",
++      "description": "Bring your own copy of the MIT-licensed modern GBA recompile from the GBADev project. GameBox does not bundle or download the ROM."
++    },
++    {
++      "id": "gbc-raytracer-homebrew",
++      "title": "GBC RayTracer (Game Boy Color homebrew)",
++      "platform": "Game Boy Color",
++      "year": 0,
++      "genre": "Demo",
++      "sizeMb": 1,
++      "contentPolicy": "MIT-licensed-homebrew",
++      "description": "Bring your own copy of the MIT-licensed GBC RayTracer homebrew by Jay Huggins. GameBox does not bundle or download the ROM."
++    },
++    {
++      "id": "chroma-circuit-dreamcast",
++      "title": "Chroma Circuit (Dreamcast homebrew)",
++      "platform": "Dreamcast",
++      "year": 0,
++      "genre": "Racing",
++      "sizeMb": 2,
++      "contentPolicy": "MIT-licensed-homebrew",
++      "description": "Bring your own copy of the MIT-licensed Chroma Circuit Dreamcast homebrew. GameBox does not bundle or download the game image."
++    },
++    {
++      "id": "pong-nds-homebrew",
++      "title": "Pong-NDS (Nintendo DS homebrew)",
++      "platform": "DS",
++      "year": 2026,
++      "genre": "Arcade",
++      "sizeMb": 3,
++      "contentPolicy": "MIT-licensed-homebrew",
++      "description": "Bring your own copy of the MIT-licensed Pong-NDS homebrew from Chi-Iroh. GameBox does not bundle or download the game binary."
++    },
++    {
++      "id": "gothicvania-snes-homebrew",
++      "title": "Gothicvania (SNES homebrew)",
++      "platform": "SNES",
++      "year": 2024,
++      "genre": "Platformer",
++      "sizeMb": 1,
++      "contentPolicy": "MIT-licensed-homebrew",
++      "description": "Bring your own copy of the MIT-licensed Gothicvania SNES homebrew. GameBox does not bundle or download the game ROM."
++    },
++    {
++      "id": "fission-failure-64-n64",
++      "title": "Fission Failure 64 (N64 homebrew)",
++      "platform": "N64",
++      "year": 2021,
++      "genre": "Action puzzle",
++      "sizeMb": 15,
++      "contentPolicy": "MIT-licensed-homebrew",
++      "description": "Bring your own copy of the MIT-licensed Fission Failure 64 homebrew from vrgl117.games. GameBox does not bundle or download the game ROM."
++    }
++  ]
++}

@@ -18,14 +18,19 @@ To install the debug build on a connected HONOR, use the same script with `-Inst
 .\integration\nuvio\Build-GameBox.ps1 -Install
 ```
 
-When installing, the script selects the HONOR's direct ADB serial to avoid duplicate Wi-Fi/mDNS aliases. If several distinct devices are connected, pass `-DeviceSerial <serial>`. For a new checkout it clones the upstream repository without following a branch, fetches the exact pinned commit `b7028012fbc19379974a005ae3ae79ac6787822d`, and checks out that commit detached. It verifies `HEAD` before applying all three patches in order: `gamebox-nuvio.patch`, `gamebox-branding.patch`, and `gamebox-remote.patch`. Each patch must either pass a forward check (then it is applied) or a reverse check (already applied); ambiguous or conflicting states stop the build with an error. The default checkout is ignored `tmp\nuvio-upstream`. Use `-Checkout <path>` for a separate checkout at the same pinned revision. The patches include their referenced GameBox artwork and exclude ROM/download fixture files.
+When installing, the script selects the HONOR's direct ADB serial to avoid duplicate Wi-Fi/mDNS aliases. If several distinct devices are connected, pass `-DeviceSerial <serial>`. For a new checkout it clones the upstream repository without following a branch, fetches the exact pinned commit `b7028012fbc19379974a005ae3ae79ac6787822d`, and checks out that commit detached. It verifies `HEAD` before applying the integration, branding, remote-control, legal catalog-fixture, external-activity manifest, and external-display patches in order. A generated state file records patch and target-file hashes so repeated builds validate the prepared checkout instead of misclassifying overlapping patches. Changed patches or files cause a clear stop; use a fresh checkout to rebuild. The default checkout is ignored `tmp\nuvio-upstream`. Use `-Checkout <path>` for a separate checkout at the same pinned revision. The patches include GameBox artwork and MIT-licensed Galaxy Patrol catalog metadata; the script separately verifies and copies the matching MIT ROM fixture, which is not included in the patch files.
 
-## Verification status (2026-11-29)
+## Verification status (2026-12-10)
+
+- The external-display patch connects the actual merged Nuvio launcher to GameBox's existing physical-display handoff. It skips virtual/recording displays, launches once per physical display connection, resets its launch guard when HDMI is removed, and reports launch failures.
+- The merged debug build was installed and tested on the HONOR's physical HDMI output. GameBox auto-opened on HDMI, installed the verified MIT Galaxy Patrol homebrew, launched it in NES.emu on the TV, and returned to GameBox after closing the emulator.
+- The integration build registers both GameBox `.files` and Nuvio `.fileprovider` URI authorities and copies the matching homebrew ROM only after verifying its pinned SHA-256.
+- Repeated builds validate a generated patch/target hash state file so prepared checkouts remain reusable and unexpected local edits stop the build.
 
 - The base integration patch applies to a fresh checkout at pinned revision `b7028012fbc19379974a005ae3ae79ac6787822d`.
 - The branding changes are already included in the base patch; the separate branding patch is retained for compatibility and is recognized as already applied by the build script.
 - The remote-control patch applies cleanly after the base patch on a fresh pinned checkout. This adds Nuvio search/discover text-entry routing and keeps the remote command target available when the corresponding screen is active.
-- The complete arm64 APK build and HONOR/TV acceptance are intentionally pending for the next build-and-test phase. Passing patch application is not a substitute for compiling or device testing.
+- The current arm64 debug APK build and focused HONOR/TV flow are complete. Broader physical controller, audio, HDMI reconnect, sustained gameplay, and other-emulator acceptance remain pending.
 - `git diff --check` reports legacy trailing whitespace in imported localized strings from the base patch. No patch application conflicts were found; the whitespace is unrelated to the incremental remote changes.
 - The pre-existing `tmp\nuvio-upstream` checkout was not used as the clean verification fixture.
 

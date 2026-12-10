@@ -15,7 +15,10 @@ if (-not $gitCommand) { throw 'Git is required to prepare the pinned upstream ch
 $patches = @(
     (Join-Path $PSScriptRoot 'gamebox-nuvio.patch'),
     (Join-Path $PSScriptRoot 'gamebox-branding.patch'),
-    (Join-Path $PSScriptRoot 'gamebox-remote.patch')
+    (Join-Path $PSScriptRoot 'gamebox-remote.patch'),
+    (Join-Path $PSScriptRoot 'gamebox-catalog-fixture.patch'),
+    (Join-Path $PSScriptRoot 'gamebox-external-display-manifest.patch'),
+    (Join-Path $PSScriptRoot 'gamebox-external-display.patch')
 )
 
 foreach ($patch in $patches) {
@@ -46,26 +49,95 @@ if ($head -cne $revision) {
     throw "Expected upstream revision $revision; found $head. Use a fresh checkout or pass -Checkout."
 }
 
-foreach ($patch in $patches) {
-    & $gitCommand.Source -C $Checkout apply --ignore-space-change --reverse --check $patch 2>$null
-    $reverseExit = $LASTEXITCODE
-    & $gitCommand.Source -C $Checkout apply --ignore-space-change --check $patch 2>$null
-    $forwardExit = $LASTEXITCODE
+$statePath = Join-Path $Checkout '.gamebox-integration-state.json'
+$patchHashes = @($patches | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant() })
+$patchTargets = @($patches | ForEach-Object {
+    Select-String -LiteralPath $_ -Pattern '^\+\+\+ b/(.+)$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+} | Sort-Object -Unique)
+$prepared = $false
+if (Test-Path -LiteralPath $statePath -PathType Leaf) {
+    $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+    $validState = $state.Revision -ceq $revision -and
+        (Compare-Object -ReferenceObject $patchHashes -DifferenceObject @($state.PatchHashes) -SyncWindow 0).Count -eq 0 -and
+        $state.HomebrewHash -ceq '97c1757ffd6a5bc1a591809b2b0f8988741f61f6abd82889c148ecae8a2f471f'
+    foreach ($relativePath in $patchTargets + 'app/src/main/AndroidManifest.xml') {
+        $target = Join-Path $Checkout $relativePath
+        $expectedHash = $state.TargetHashes.PSObject.Properties[$relativePath].Value
+        if (-not $expectedHash -or -not (Test-Path -LiteralPath $target -PathType Leaf) -or
+            (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expectedHash) {
+            $validState = $false
+            break
+        }
+    }
+    if (-not $validState) {
+        throw "Prepared checkout state no longer matches its patches or files: $Checkout. Use a fresh checkout or remove the state file only after reviewing local edits."
+    }
+    $prepared = $true
+    Write-Host 'Verified previously prepared integration checkout.'
+}
 
-    if ($reverseExit -eq 0 -and $forwardExit -ne 0) {
-        Write-Host "Already applied: $(Split-Path -Leaf $patch)"
-        continue
+if (-not $prepared) {
+    foreach ($patch in $patches) {
+        & $gitCommand.Source -C $Checkout apply --ignore-space-change --reverse --check $patch 2>$null
+        $reverseExit = $LASTEXITCODE
+        & $gitCommand.Source -C $Checkout apply --ignore-space-change --check $patch 2>$null
+        $forwardExit = $LASTEXITCODE
+
+        if ($reverseExit -eq 0 -and $forwardExit -ne 0) {
+            Write-Host "Already applied: $(Split-Path -Leaf $patch)"
+            continue
+        }
+        if ($forwardExit -eq 0 -and $reverseExit -ne 0) {
+            & $gitCommand.Source -C $Checkout apply --ignore-space-change $patch
+            if ($LASTEXITCODE -ne 0) { throw "Could not apply patch: $patch" }
+            Write-Host "Applied: $(Split-Path -Leaf $patch)"
+            continue
+        }
+        if ($forwardExit -eq 0 -and $reverseExit -eq 0) {
+            throw "Patch state is ambiguous (both forward and reverse checks pass): $patch"
+        }
+        throw "Patch neither applies nor appears fully applied at pinned revision ${revision}: ${patch}. Use a fresh checkout; local edits may conflict."
     }
-    if ($forwardExit -eq 0 -and $reverseExit -ne 0) {
-        & $gitCommand.Source -C $Checkout apply --ignore-space-change $patch
-        if ($LASTEXITCODE -ne 0) { throw "Could not apply patch: $patch" }
-        Write-Host "Applied: $(Split-Path -Leaf $patch)"
-        continue
+}
+
+# GameBox creates scoped URIs with the `.files` authority; Nuvio also uses
+# `.fileprovider` for APK installs and subtitle caches. Android accepts both.
+$mergedManifest = Join-Path $Checkout 'app\src\main\AndroidManifest.xml'
+$manifestText = [System.IO.File]::ReadAllText($mergedManifest)
+$gameBoxProviderAuthority = 'android:authorities="${applicationId}.files;${applicationId}.fileprovider"'
+$nuvioProviderAuthority = 'android:authorities="${applicationId}.fileprovider"'
+if ($manifestText.Contains($nuvioProviderAuthority)) {
+    $manifestText = $manifestText.Replace($nuvioProviderAuthority, $gameBoxProviderAuthority)
+    [System.IO.File]::WriteAllText($mergedManifest, $manifestText)
+} elseif (-not $manifestText.Contains($gameBoxProviderAuthority)) {
+    throw 'The merged app FileProvider declaration changed; cannot register both Nuvio and GameBox URI authorities.'
+}
+
+# The metadata fixture includes Galaxy Patrol, and GameBox's authorized-homebrew
+# installer reads the matching MIT demo ROM from this asset path.
+$homebrewSource = Join-Path $repoRoot 'app\src\main\assets\downloads\galaxy-patrol.nes'
+$homebrewTarget = Join-Path $Checkout 'app\src\main\assets\downloads\galaxy-patrol.nes'
+if (-not (Test-Path -LiteralPath $homebrewSource -PathType Leaf)) {
+    throw "The bundled Galaxy Patrol homebrew fixture is missing: $homebrewSource"
+}
+$homebrewHash = (Get-FileHash -LiteralPath $homebrewSource -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($homebrewHash -cne '97c1757ffd6a5bc1a591809b2b0f8988741f61f6abd82889c148ecae8a2f471f') {
+    throw 'The Galaxy Patrol homebrew fixture does not match the pinned MIT asset checksum.'
+}
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $homebrewTarget) | Out-Null
+Copy-Item -LiteralPath $homebrewSource -Destination $homebrewTarget -Force
+
+if (-not $prepared) {
+    $targetHashes = @{}
+    foreach ($relativePath in $patchTargets + 'app/src/main/AndroidManifest.xml') {
+        $targetHashes[$relativePath] = (Get-FileHash -LiteralPath (Join-Path $Checkout $relativePath) -Algorithm SHA256).Hash.ToLowerInvariant()
     }
-    if ($forwardExit -eq 0 -and $reverseExit -eq 0) {
-        throw "Patch state is ambiguous (both forward and reverse checks pass): $patch"
-    }
-    throw "Patch neither applies nor appears fully applied at pinned revision ${revision}: ${patch}. Use a fresh checkout; local edits may conflict."
+    [ordered]@{
+        Revision = $revision
+        PatchHashes = $patchHashes
+        TargetHashes = $targetHashes
+        HomebrewHash = $homebrewHash
+    } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $statePath -Encoding UTF8
 }
 
 $jdk = 'C:\Program Files\Eclipse Adoptium\jdk-17.0.21.10002-hotspot'
