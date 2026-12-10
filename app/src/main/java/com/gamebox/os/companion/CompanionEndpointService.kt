@@ -79,6 +79,14 @@ class CompanionEndpointService : Service() {
         discoveryExecutor.shutdown()
         super.onDestroy()
     }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        listenersStarted = false
+        stopListener()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun serve() {

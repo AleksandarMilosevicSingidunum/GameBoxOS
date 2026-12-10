@@ -19,6 +19,11 @@ Updated 10 December 2026. **Not production-ready yet.** This page is the current
 - Windows Companion clean-install, upgrade, rollback, and signed package acceptance remain open.
 - Android backup is intentionally disabled for app-private data. Use GameBox's explicit save export/backup flow when migrating; imported files and credentials are not implicitly restored.
 
+## Recent lifecycle hardening
+
+- The Remote foreground service now handles Android 15's `dataSync` timeout callback by closing its listeners, removing the foreground notification, and stopping itself. The change exists in both the standalone source and the pinned merged integration patch.
+- Validation: root `testDebugUnitTest` and `compileDebugAndroidTestKotlin` passed locally; fresh pinned integration preparation and merged `:app:compileFullDebugKotlin` passed. The timeout behavior itself still needs an Android runtime timeout test; local compilation is not runtime evidence.
+
 ## Release exit criteria
 
 Publish only after the merged signed artifact passes the release workflow and CI, the unresolved full-suite failures are dispositioned, and the HONOR TV, Serbian playback, console, Remote, and Windows UAT gates have current evidence. Keep the release tag and rollback tag distinct; preserve all user data during upgrade/rollback checks.

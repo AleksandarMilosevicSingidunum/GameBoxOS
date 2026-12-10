@@ -1,0 +1,19 @@
+diff --git a/app/src/gamebox/java/com/gamebox/os/companion/CompanionEndpointService.kt b/app/src/gamebox/java/com/gamebox/os/companion/CompanionEndpointService.kt
+index 70bf0bd..0000000 100644
+--- a/app/src/gamebox/java/com/gamebox/os/companion/CompanionEndpointService.kt
++++ b/app/src/gamebox/java/com/gamebox/os/companion/CompanionEndpointService.kt
+@@ -76,6 +76,14 @@ class CompanionEndpointService : Service() {
+         discoveryExecutor.shutdown()
+         super.onDestroy()
+     }
++
++    override fun onTimeout(startId: Int, fgsType: Int) {
++        listenersStarted = false
++        stopListener()
++        stopForeground(STOP_FOREGROUND_REMOVE)
++        stopSelf(startId)
++    }
++
+     override fun onBind(intent: Intent?): IBinder? = null
+ 
+     private fun serve() {
