@@ -183,6 +183,10 @@ Use GameBox's Library import and content-only uninstall actions to manage game
 files. Do not clear app data or delete these folders manually: doing so can
 remove imported games, saves, recovery data, or the library database. Public
 `Download/GameBox/` is only used for the bundled Galaxy Patrol test fixture.
+Android cloud backup and device-to-device app-data transfer are disabled because
+GameBox keeps imported game files, saves, and encrypted credentials in app-private
+storage. Use GameBox's explicit save export/cloud backup features for saves;
+reinstalling or changing devices does not automatically restore the private library.
 
 Open a title in Store discovery and select **Import authorized copy**. The Android picker displays every document MIME type because console images such as `.xci`, `.nsp`, `.rvz`, `.wbfs`, `.chd`, and `.cia` are often exposed as generic binary files. GameBox then applies a strict format allowlist for the selected console before it reads, hashes, and copies the file into app-private storage. A successful copy is promoted into the persistent Library with its artwork and metadata, and supported emulator adapters receive a temporary read-only URI only after launch-time SHA-256 verification. Current profiles cover Nintendo handheld and home consoles, PlayStation families, Sega families, Xbox, Atari, Neo Geo, PC Engine, WonderSwan, arcade, retro, and homebrew formats. Unknown catalog platforms use the recognized console-format union while executable and script types remain rejected.
 

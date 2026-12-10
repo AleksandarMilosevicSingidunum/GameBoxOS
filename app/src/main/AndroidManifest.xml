@@ -52,7 +52,7 @@
         <package android:name="com.google.android.documentsui" />
         <package android:name="com.android.chrome" />
     </queries>
-    <application android:name=".GameBoxApplication" android:allowBackup="true" android:icon="@mipmap/ic_gamebox_launcher" android:roundIcon="@mipmap/ic_gamebox_launcher" android:label="GameBox" android:supportsRtl="true"
+    <application android:name=".GameBoxApplication" android:allowBackup="false" android:fullBackupContent="@xml/backup_rules" android:dataExtractionRules="@xml/data_extraction_rules" android:icon="@mipmap/ic_gamebox_launcher" android:roundIcon="@mipmap/ic_gamebox_launcher" android:label="GameBox" android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <provider
             android:name="androidx.core.content.FileProvider"
