@@ -33,9 +33,7 @@ class BlueprintScreenshotsTest {
 
     @Test
     fun captureRealScreens() {
-        rule.waitUntil(15_000) {
-            rule.onAllNodesWithContentDescription("Home tab").fetchSemanticsNodes().isNotEmpty()
-        }
+        awaitHomeTab()
         val hero = rule.onAllNodes(hasContentDescription("continue playing", substring = true))
         rule.waitUntil(15_000) {
             hero.fetchSemanticsNodes().isNotEmpty()
@@ -137,9 +135,7 @@ class BlueprintScreenshotsTest {
 
     @Test
     fun updateAvailableStateIsVisibleInLibraryAndDetails() {
-        rule.waitUntil(15_000) {
-            rule.onAllNodesWithContentDescription("Home tab").fetchSemanticsNodes().isNotEmpty()
-        }
+        awaitHomeTab()
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as GameBoxApplication
         val repository = app.container.gameRepository
         val target = repository.observeGames().value.firstOrNull()
@@ -162,9 +158,7 @@ class BlueprintScreenshotsTest {
     @Test
     fun installedGameIsPlayReadyOnWideTv() {
         if (rule.activity.resources.configuration.screenWidthDp < 900) return
-        rule.waitUntil(15_000) {
-            rule.onAllNodesWithContentDescription("Home tab").fetchSemanticsNodes().isNotEmpty()
-        }
+        awaitHomeTab()
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as GameBoxApplication
         val repository = app.container.gameRepository
         val targetId = GameId("galaxy-patrol")
@@ -240,9 +234,7 @@ class BlueprintScreenshotsTest {
     @Test
     fun tvSafeAreaSelectionPersistsInWideSettings() {
         if (rule.activity.resources.configuration.screenWidthDp < 900) return
-        rule.waitUntil(15_000) {
-            rule.onAllNodesWithContentDescription("Home tab").fetchSemanticsNodes().isNotEmpty()
-        }
+        awaitHomeTab()
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as GameBoxApplication
         val settings = app.container.settingsRepository
         val originalPercent = runBlocking { settings.settings.first().safeAreaPercent }
@@ -270,9 +262,7 @@ class BlueprintScreenshotsTest {
 
     @Test
     fun compactStoreExposesDirectConsoleFilters() {
-        rule.waitUntil(15_000) {
-            rule.onAllNodesWithContentDescription("Home tab").fetchSemanticsNodes().isNotEmpty()
-        }
+        awaitHomeTab()
         if (rule.activity.resources.configuration.screenWidthDp >= 900) return
         rule.onNodeWithContentDescription("Store tab").performClick()
         rule.waitForIdle()
@@ -288,9 +278,7 @@ class BlueprintScreenshotsTest {
 
     @Test
     fun compactSettingsKeepsExternalLibraryActionReachable() {
-        rule.waitUntil(15_000) {
-            rule.onAllNodesWithContentDescription("Home tab").fetchSemanticsNodes().isNotEmpty()
-        }
+        awaitHomeTab()
         if (rule.activity.resources.configuration.screenWidthDp >= 900) return
 
         rule.onNodeWithContentDescription("Settings tab").performClick()
@@ -310,6 +298,21 @@ class BlueprintScreenshotsTest {
             rule.activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
         }
         rule.waitForIdle()
+    }
+
+    private fun awaitHomeTab() {
+        try {
+            rule.waitUntil(15_000) {
+                rule.onAllNodesWithContentDescription("Home tab").fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+            // CI captures the activity successfully, but the expected tab is missing.
+            // Preserve both semantics trees so the next failure identifies the actual
+            // startup surface instead of only reporting a timeout.
+            rule.onRoot(useUnmergedTree = false).printToLog("GameBoxHomeTabMerged")
+            rule.onRoot(useUnmergedTree = true).printToLog("GameBoxHomeTabUnmerged")
+            throw failure
+        }
     }
 
     /** Test-only installed flags exercise layout, not installation or gameplay. */
