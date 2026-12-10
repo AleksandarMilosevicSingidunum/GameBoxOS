@@ -54,10 +54,15 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.23.x"
+          cache: false
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0 ndk;29.0.14206865"
 
       - uses: gradle/actions/setup-gradle@v6
         with:
@@ -74,13 +79,15 @@ jobs:
           echo "GAMEBOX_KEYSTORE_PATH=$RUNNER_TEMP/gamebox-release.keystore" >> "$GITHUB_ENV"
 
       - name: Build and verify candidate APK
-        shell: bash
+        shell: pwsh
         run: |
-          bash ./gradlew --no-daemon testDebugUnitTest assembleRelease
-          candidate="$RUNNER_TEMP/GameBoxOS-$CANDIDATE_TAG.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$candidate"
-          echo "CANDIDATE_APK=$candidate" >> "$GITHUB_ENV"
-          sha256sum "$candidate"
+          ./integration/nuvio/Build-GameBox.ps1 -Checkout "$env:RUNNER_TEMP/gamebox-nuvio" -BuildType Release -RunGameBoxTests -VersionCode "$env:GAMEBOX_VERSION_CODE" -VersionName "$env:CANDIDATE_TAG"
+          $candidate = Join-Path $env:RUNNER_TEMP "GameBoxOS-$env:CANDIDATE_TAG.apk"
+          $merged = Join-Path $env:RUNNER_TEMP 'gamebox-nuvio/app/build/outputs/apk/full/release/app-full-arm64-v8a-release.apk'
+          if (-not (Test-Path -LiteralPath $merged -PathType Leaf)) { throw "Merged release APK was not created: $merged" }
+          Copy-Item -LiteralPath $merged -Destination $candidate
+          "CANDIDATE_APK=$candidate" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Get-FileHash -LiteralPath $candidate -Algorithm SHA256
 
       - name: Download and verify previous signed release
         shell: bash
