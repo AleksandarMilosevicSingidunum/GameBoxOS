@@ -136,8 +136,11 @@ class HttpsCloudSaveTransportClient(
         block: (HttpURLConnection) -> T,
     ): T = suspendCancellableCoroutine { continuation ->
         val connectionReference = AtomicReference<HttpURLConnection?>(null)
+        fun disconnectCurrentConnection() {
+            runCatching { connectionReference.getAndSet(null)?.disconnect() }
+        }
         val worker = CoroutineScope(Dispatchers.IO).launch {
-            try {
+            val outcome = try {
                 val connection = try {
                     connectionFactory(endpoint)
                 } catch (error: IOException) {
@@ -145,7 +148,7 @@ class HttpsCloudSaveTransportClient(
                 }
                 connectionReference.set(connection)
                 if (!continuation.isActive) {
-                    connection.disconnect()
+                    disconnectCurrentConnection()
                     return@launch
                 }
                 connection.instanceFollowRedirects = false
@@ -169,15 +172,22 @@ class HttpsCloudSaveTransportClient(
                 } catch (error: IOException) {
                     throw transportFailure(error = error)
                 }
-                continuation.resume(result)
+                Result.success(result)
             } catch (error: Throwable) {
-                continuation.resumeWithException(error)
-            } finally {
-                connectionReference.getAndSet(null)?.disconnect()
+                Result.failure(error)
             }
+
+            // Close each attempt before resuming the caller, so retries cannot
+            // overlap an unfinished socket cleanup.
+            disconnectCurrentConnection()
+            if (!continuation.isActive) return@launch
+            outcome.fold(
+                onSuccess = continuation::resume,
+                onFailure = continuation::resumeWithException,
+            )
         }
         continuation.invokeOnCancellation {
-            connectionReference.get()?.disconnect()
+            disconnectCurrentConnection()
             worker.cancel()
         }
     }
