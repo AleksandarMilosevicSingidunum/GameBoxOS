@@ -150,6 +150,7 @@ jobs:
           upstream_revision="$(git -C "$RUNNER_TEMP/gamebox-nuvio" rev-parse HEAD)"
           printf '%s\n' "$upstream_revision" > "$RUNNER_TEMP/gamebox-nuvio/upstream-revision.txt"
           package_version="$("$build_tools/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)' versionCode='\([^']*\)' versionName='\([^']*\)'.*/\1 \2 \3/p")"
+          test -n "$package_version"
           {
             echo '### Merged GameBox debug build'
             echo "- Source commit: \`$GITHUB_SHA\`"
