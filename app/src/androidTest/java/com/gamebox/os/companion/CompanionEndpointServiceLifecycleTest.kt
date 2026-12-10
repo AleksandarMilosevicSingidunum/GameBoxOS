@@ -44,10 +44,13 @@ class CompanionEndpointServiceLifecycleTest {
                 assertTrue("Status waited behind the stalled connection", System.currentTimeMillis() - startedAt < 1_500L)
                 assertTrue(response.startsWith("HTTP/1.1 200"))
                 assertTrue(response.contains("\"status\":\"ready\""))
+                awaitListenersReady()
+                assertTrue("Host state should reflect all bound listeners", CompanionEndpointService.listenersReady.value)
             }
             val pendingPairingCode = ActiveCompanionRemotePairing.open()
             CompanionEndpointService.stop(context)
             awaitUnavailable(port)
+            assertFalse("Host state should clear when listeners stop", CompanionEndpointService.listenersReady.value)
             assertFalse(
                 "Stopping the companion must invalidate an open remote pairing code",
                 ActiveCompanionRemotePairing.consume(pendingPairingCode),
@@ -149,5 +152,14 @@ class CompanionEndpointServiceLifecycleTest {
             Thread.sleep(100)
         }
         assertFalse("Companion service is still listening on port $port", true)
+    }
+
+    private fun awaitListenersReady() {
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (System.currentTimeMillis() < deadline) {
+            if (CompanionEndpointService.listenersReady.value) return
+            Thread.sleep(50)
+        }
+        assertTrue("Companion HTTP, remote-control, and discovery listeners did not all bind", false)
     }
 }

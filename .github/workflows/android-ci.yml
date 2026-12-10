@@ -140,11 +140,12 @@ jobs:
           test -s "$apk"
           build_tools="$ANDROID_HOME/build-tools/36.0.0"
           manifest="$("$build_tools/aapt" dump xmltree "$apk" AndroidManifest.xml)"
-          grep -q 'android:allowBackup.*false' <<< "$manifest"
+          grep -Eq 'android:allowBackup.*(false|0x0)' <<< "$manifest"
           grep -q 'android:fullBackupContent' <<< "$manifest"
           grep -q 'android:dataExtractionRules' <<< "$manifest"
-          unzip -l "$apk" | grep -q 'res/xml/backup_rules.xml'
-          unzip -l "$apk" | grep -q 'res/xml/data_extraction_rules.xml'
+          resources="$("$build_tools/aapt" dump resources "$apk")"
+          grep -q 'xml/backup_rules' <<< "$resources"
+          grep -q 'xml/data_extraction_rules' <<< "$resources"
           sha256sum "$apk" > "$apk.sha256"
           git -C "$RUNNER_TEMP/gamebox-nuvio" rev-parse HEAD > "$RUNNER_TEMP/gamebox-nuvio/upstream-revision.txt"
 

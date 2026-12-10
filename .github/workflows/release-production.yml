@@ -112,11 +112,12 @@ jobs:
           badging="$("$build_tools/aapt" dump badging "$asset")"
           grep -q "package: name='com.gamebox.os' versionCode='$GAMEBOX_VERSION_CODE' versionName='$RELEASE_TAG'" <<< "$badging"
           manifest="$("$build_tools/aapt" dump xmltree "$asset" AndroidManifest.xml)"
-          grep -q 'android:allowBackup.*false' <<< "$manifest"
+          grep -Eq 'android:allowBackup.*(false|0x0)' <<< "$manifest"
           grep -q 'android:fullBackupContent' <<< "$manifest"
           grep -q 'android:dataExtractionRules' <<< "$manifest"
-          unzip -l "$asset" | grep -q 'res/xml/backup_rules.xml'
-          unzip -l "$asset" | grep -q 'res/xml/data_extraction_rules.xml'
+          resources="$("$build_tools/aapt" dump resources "$asset")"
+          grep -q 'xml/backup_rules' <<< "$resources"
+          grep -q 'xml/data_extraction_rules' <<< "$resources"
           sha256sum "$asset" > "$asset.sha256"
           sha256sum --check "$asset.sha256"
           integration_revision="$(git -C "$RUNNER_TEMP/gamebox-nuvio" rev-parse HEAD)"

@@ -1,0 +1,108 @@
+diff --git a/app/src/gamebox/java/com/gamebox/os/companion/CompanionEndpointService.kt b/app/src/gamebox/java/com/gamebox/os/companion/CompanionEndpointService.kt
+--- a/app/src/gamebox/java/com/gamebox/os/companion/CompanionEndpointService.kt
++++ b/app/src/gamebox/java/com/gamebox/os/companion/CompanionEndpointService.kt
+@@ -11,6 +11,8 @@
+ import com.gamebox.os.GameBoxApplication
+ import com.gamebox.os.settings.SettingsRepository
+ import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
+ import kotlinx.coroutines.runBlocking
+ import java.net.DatagramPacket
+ import java.net.DatagramSocket
+@@ -101,6 +103,7 @@
+                 server = listener
+                 listener.reuseAddress = true
+                 listener.bind(InetSocketAddress(port))
++                updateListenerStatus()
+                 val staging = applicationContext.cacheDir.resolve("companion-requests")
+                 val connection = CompanionHttpConnection(bodyDirectory = staging)
+                 while (!Thread.currentThread().isInterrupted) {
+@@ -143,6 +146,7 @@
+             }
+         }
+         server = null
++        updateListenerStatus()
+         if (!restartRequested) stopSelf()
+     }
+ 
+@@ -158,6 +162,7 @@
+                 remoteServer = listener
+                 listener.reuseAddress = true
+                 listener.bind(InetSocketAddress(remoteControlPort(port)))
++                updateListenerStatus()
+                 val connection = CompanionHttpConnection()
+                 while (!Thread.currentThread().isInterrupted) {
+                     val socket = listener.accept()
+@@ -190,6 +195,7 @@
+             }
+         }
+         remoteServer = null
++        updateListenerStatus()
+     }
+ 
+     private fun advertise() {
+@@ -204,6 +210,7 @@
+                 socket.broadcast = true
+                 socket.soTimeout = 1_000
+                 socket.bind(InetSocketAddress(CompanionDiscoveryProtocol.PORT))
++                updateListenerStatus()
+                 val buffer = ByteArray(512)
+                 while (!Thread.currentThread().isInterrupted) {
+                     val request = DatagramPacket(buffer, buffer.size)
+@@ -224,6 +231,7 @@
+             }
+         }
+         discoverySocket = null
++        updateListenerStatus()
+     }
+ 
+     private fun route(
+@@ -371,6 +379,12 @@
+         server = null
+         remoteServer = null
+         discoverySocket = null
++        updateListenerStatus()
++    }
++
++    private fun updateListenerStatus() {
++        mutableListenersReady.value = server?.isBound == true &&
++            remoteServer?.isBound == true && discoverySocket?.isBound == true
+     }
+ 
+     override fun onCreate() {
+@@ -388,6 +402,8 @@
+         .build()
+ 
+     companion object {
++        private val mutableListenersReady = MutableStateFlow(false)
++        val listenersReady = mutableListenersReady.asStateFlow()
+         fun remoteControlPort(companionPort: Int): Int = if (companionPort == 65_535) 65_534 else companionPort + 1
+         const val ACTION_START = "com.gamebox.os.action.START_COMPANION"
+         const val ACTION_STOP = "com.gamebox.os.action.STOP_COMPANION"
+diff --git a/app/src/gamebox/java/com/gamebox/os/ui/SettingsNetworkSection.kt b/app/src/gamebox/java/com/gamebox/os/ui/SettingsNetworkSection.kt
+--- a/app/src/gamebox/java/com/gamebox/os/ui/SettingsNetworkSection.kt
++++ b/app/src/gamebox/java/com/gamebox/os/ui/SettingsNetworkSection.kt
+@@ -30,6 +30,7 @@
+     onOpenAndroidNetworkSettings: () -> Unit,
+ ) {
+     val context = LocalContext.current
++    val companionListenersReady by com.gamebox.os.companion.CompanionEndpointService.listenersReady.collectAsState()
+     val scope = rememberCoroutineScope()
+     var companionSecret by remember { mutableStateOf<String?>(null) }
+     var showCompanionSecret by remember { mutableStateOf(false) }
+@@ -74,7 +75,13 @@
+     Text("GameBox Companion", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+     Text("Enable local-network access for GameBox Remote and the Windows companion. Remote controls use a separate HTTP port on your Wi-Fi; the Windows companion keeps TLS.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f), fontSize = 12.sp)
+     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+-        Text(if (currentSettings.companionEnabled) "Companion active on port ${currentSettings.companionPort}" else "Companion disabled")
++        Text(
++            when {
++                !currentSettings.companionEnabled -> "Companion disabled"
++                companionListenersReady -> "Companion listening on port ${currentSettings.companionPort}"
++                else -> "Companion enabled · listeners starting or unavailable"
++            }
++        )
+         BlueprintSwitch(
+             checked = currentSettings.companionEnabled,
+             enabled = !companionBusy,

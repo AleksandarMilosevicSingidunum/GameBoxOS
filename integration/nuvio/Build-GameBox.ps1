@@ -26,7 +26,8 @@ $patches = @(
     (Join-Path $PSScriptRoot 'gamebox-external-display-manifest.patch'),
     (Join-Path $PSScriptRoot 'gamebox-external-display.patch'),
     (Join-Path $PSScriptRoot 'gamebox-release-version.patch'),
-    (Join-Path $PSScriptRoot 'gamebox-remote-timeout.patch')
+    (Join-Path $PSScriptRoot 'gamebox-remote-timeout.patch'),
+    (Join-Path $PSScriptRoot 'gamebox-companion-status.patch')
 )
 
 foreach ($patch in $patches) {

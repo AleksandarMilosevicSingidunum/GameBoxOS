@@ -11,6 +11,8 @@ import androidx.core.app.NotificationCompat
 import com.gamebox.os.GameBoxApplication
 import com.gamebox.os.settings.SettingsRepository
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -101,6 +103,7 @@ class CompanionEndpointService : Service() {
                 server = listener
                 listener.reuseAddress = true
                 listener.bind(InetSocketAddress(port))
+                updateListenerStatus()
                 val staging = applicationContext.cacheDir.resolve("companion-requests")
                 val connection = CompanionHttpConnection(bodyDirectory = staging)
                 while (!Thread.currentThread().isInterrupted) {
@@ -143,6 +146,7 @@ class CompanionEndpointService : Service() {
             }
         }
         server = null
+        updateListenerStatus()
         if (!restartRequested) stopSelf()
     }
 
@@ -158,6 +162,7 @@ class CompanionEndpointService : Service() {
                 remoteServer = listener
                 listener.reuseAddress = true
                 listener.bind(InetSocketAddress(remoteControlPort(port)))
+                updateListenerStatus()
                 val connection = CompanionHttpConnection()
                 while (!Thread.currentThread().isInterrupted) {
                     val socket = listener.accept()
@@ -190,6 +195,7 @@ class CompanionEndpointService : Service() {
             }
         }
         remoteServer = null
+        updateListenerStatus()
     }
 
     private fun advertise() {
@@ -204,6 +210,7 @@ class CompanionEndpointService : Service() {
                 socket.broadcast = true
                 socket.soTimeout = 1_000
                 socket.bind(InetSocketAddress(CompanionDiscoveryProtocol.PORT))
+                updateListenerStatus()
                 val buffer = ByteArray(512)
                 while (!Thread.currentThread().isInterrupted) {
                     val request = DatagramPacket(buffer, buffer.size)
@@ -224,6 +231,7 @@ class CompanionEndpointService : Service() {
             }
         }
         discoverySocket = null
+        updateListenerStatus()
     }
 
     private fun route(
@@ -371,6 +379,12 @@ class CompanionEndpointService : Service() {
         server = null
         remoteServer = null
         discoverySocket = null
+        updateListenerStatus()
+    }
+
+    private fun updateListenerStatus() {
+        mutableListenersReady.value = server?.isBound == true &&
+            remoteServer?.isBound == true && discoverySocket?.isBound == true
     }
 
     override fun onCreate() {
@@ -388,6 +402,8 @@ class CompanionEndpointService : Service() {
         .build()
 
     companion object {
+        private val mutableListenersReady = MutableStateFlow(false)
+        val listenersReady = mutableListenersReady.asStateFlow()
         fun remoteControlPort(companionPort: Int): Int = if (companionPort == 65_535) 65_534 else companionPort + 1
         const val ACTION_START = "com.gamebox.os.action.START_COMPANION"
         const val ACTION_STOP = "com.gamebox.os.action.STOP_COMPANION"

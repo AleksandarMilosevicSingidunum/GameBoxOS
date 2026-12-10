@@ -30,6 +30,7 @@ internal fun SettingsNetworkSection(
     onOpenAndroidNetworkSettings: () -> Unit,
 ) {
     val context = LocalContext.current
+    val companionListenersReady by com.gamebox.os.companion.CompanionEndpointService.listenersReady.collectAsState()
     val scope = rememberCoroutineScope()
     var companionSecret by remember { mutableStateOf<String?>(null) }
     var showCompanionSecret by remember { mutableStateOf(false) }
@@ -74,7 +75,13 @@ internal fun SettingsNetworkSection(
     Text("GameBox Companion", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
     Text("Enable local-network access for GameBox Remote and the Windows companion. Remote controls use a separate HTTP port on your Wi-Fi; the Windows companion keeps TLS.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f), fontSize = 12.sp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(if (currentSettings.companionEnabled) "Companion active on port ${currentSettings.companionPort}" else "Companion disabled")
+        Text(
+            when {
+                !currentSettings.companionEnabled -> "Companion disabled"
+                companionListenersReady -> "Companion listening on port ${currentSettings.companionPort}"
+                else -> "Companion enabled · listeners starting or unavailable"
+            }
+        )
         BlueprintSwitch(
             checked = currentSettings.companionEnabled,
             enabled = !companionBusy,
