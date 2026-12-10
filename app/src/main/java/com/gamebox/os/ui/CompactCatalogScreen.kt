@@ -90,7 +90,6 @@ internal fun CompactCatalogScreen(
             "Consoles",
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.semantics { contentDescription = "Store console filters" },
         )
         StoreConsoleFilterRow(
             selectedKey = state.selectedConsoleKey,
@@ -129,8 +128,6 @@ internal fun CompactCatalogScreen(
 
         CompactCatalogDiscoverySection(
             selectedConsole = state.selectedConsole,
-            selectedConsoleKey = state.selectedConsoleKey,
-            onSelectConsole = actions.selectConsole,
             syncing = state.sourceBusy,
             sourceMessage = state.sourceMessage,
             configuredSources = state.configuredSources,

@@ -283,6 +283,9 @@ class BlueprintScreenshotsTest {
 
         rule.onNodeWithContentDescription("Settings tab").performClick()
         rule.waitForIdle()
+        rule.waitUntil(5_000) {
+            rule.onAllNodesWithText("External game library").fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithText("External game library").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Choose folder").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Emulator save root").performScrollTo().assertIsDisplayed()

@@ -22,8 +22,6 @@ import com.gamebox.os.source.GameSourceConfig
 @Composable
 internal fun CompactCatalogDiscoverySection(
     selectedConsole: StoreConsole?,
-    selectedConsoleKey: String?,
-    onSelectConsole: (String?) -> Unit,
     syncing: Boolean,
     sourceMessage: String?,
     configuredSources: List<GameSourceConfig>,
@@ -57,12 +55,6 @@ internal fun CompactCatalogDiscoverySection(
             fontSize = 11.sp,
         )
     }
-    Text("Consoles", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-    StoreConsoleFilterRow(
-        selectedKey = selectedConsoleKey,
-        onSelect = onSelectConsole,
-        sectionSemantics = true,
-    )
     ConfiguredDiscoverySourcesSection(
         configuredSources = configuredSources,
         query = query,

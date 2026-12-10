@@ -240,6 +240,10 @@ private fun PosterGameCardContent(game: Game, cardWidth: Dp, artworkDrift: Float
                     modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(14.dp),
                 )
             }
+            GameAvailabilityBadge(
+                game,
+                Modifier.align(Alignment.TopStart).padding(8.dp),
+            )
         }
         Column(
             Modifier.fillMaxWidth()
@@ -340,6 +344,12 @@ private fun StandardGameCardContent(
                     contentScale = ContentScale.Fit,
                 )
             }
+        }
+        if (!hero) {
+            GameAvailabilityBadge(
+                game,
+                Modifier.align(Alignment.TopStart).padding(start = coverRailWidth + 8.dp, top = 8.dp),
+            )
         }
         if (hero) {
             HeroGameCardContent(game, cardWidth)
