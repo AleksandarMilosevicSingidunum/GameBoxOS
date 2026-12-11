@@ -96,18 +96,16 @@ class DefaultAppContainer(context: Context) : AppContainer {
         // Read the persisted value rather than the StateFlow's temporary default;
         // the external tree may be the only copy of installed content.
         val persistedSettings = settingsRepository.settings.first()
-        if (persistedSettings.externalLibraryUri.isNotBlank()) return@launch
+        settingsState.first { it.externalLibraryUri == persistedSettings.externalLibraryUri }
 
         // Wait for Room's first populated snapshot so seeded catalog entries are
         // not mistaken for already-installed content during startup.
         val games = gameRepository.observeGames().first { it.isNotEmpty() }
         val reconciler = InstalledLibraryReconciler(applicationContext.filesDir)
+        val externalLookup = externalLibraryContent.takeIf { persistedSettings.externalLibraryUri.isNotBlank() }
         games.forEach { game ->
-            if (reconciler.isMissing(game)) {
-                gameRepository.setInstallStateAndAwait(
-                    game.id,
-                    com.gamebox.os.domain.InstallState.MISSING_FILES,
-                )
+            reconciler.reconciledState(game, externalLookup)?.let { state ->
+                gameRepository.setInstallStateAndAwait(game.id, state)
             }
         }
     }

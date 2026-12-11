@@ -60,6 +60,7 @@ if ($head -cne $revision) {
 }
 
 $statePath = Join-Path $Checkout '.gamebox-integration-state.json'
+$buildScriptHash = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant()
 $patchHashes = @($patches | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant() })
 $patchTargets = @($patches | ForEach-Object {
     Select-String -LiteralPath $_ -Pattern '^\+\+\+ b/(.+)$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
@@ -68,12 +69,14 @@ $managedTargets = $patchTargets + @(
     'app/src/main/AndroidManifest.xml',
     'app/src/main/res/xml/backup_rules.xml',
     'app/src/main/res/xml/data_extraction_rules.xml',
+    'app/src/gamebox/java/com/gamebox/os/storage/ExternalLibraryContentStore.kt',
     'app/src/gamebox/java/com/gamebox/os/storage/InstalledLibraryReconciler.kt'
 )
 $prepared = $false
 if (Test-Path -LiteralPath $statePath -PathType Leaf) {
     $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
     $validState = $state.Revision -ceq $revision -and
+        $state.BuildScriptHash -ceq $buildScriptHash -and
         (Compare-Object -ReferenceObject $patchHashes -DifferenceObject @($state.PatchHashes) -SyncWindow 0).Count -eq 0 -and
         $state.HomebrewHash -ceq '97c1757ffd6a5bc1a591809b2b0f8988741f61f6abd82889c148ecae8a2f471f'
     foreach ($relativePath in $managedTargets) {
@@ -170,6 +173,13 @@ foreach ($policyFile in @('backup_rules.xml', 'data_extraction_rules.xml')) {
 # a separate GameBox source set, so apply this shared library check explicitly.
 $reconcilerSource = Join-Path $repoRoot 'app/src/main/java/com/gamebox/os/storage/InstalledLibraryReconciler.kt'
 $reconcilerTarget = Join-Path $Checkout 'app/src/gamebox/java/com/gamebox/os/storage/InstalledLibraryReconciler.kt'
+$externalStoreSource = Join-Path $repoRoot 'app/src/main/java/com/gamebox/os/storage/ExternalLibraryContentStore.kt'
+$externalStoreTarget = Join-Path $Checkout 'app/src/gamebox/java/com/gamebox/os/storage/ExternalLibraryContentStore.kt'
+if (-not (Test-Path -LiteralPath $externalStoreSource -PathType Leaf)) {
+    throw "External library content store source is missing: $externalStoreSource"
+}
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $externalStoreTarget) | Out-Null
+Copy-Item -LiteralPath $externalStoreSource -Destination $externalStoreTarget -Force
 if (-not (Test-Path -LiteralPath $reconcilerSource -PathType Leaf)) {
     throw "Installed library reconciliation source is missing: $reconcilerSource"
 }
@@ -203,14 +213,15 @@ if (-not $containerText.Contains('val persistedSettings = settingsRepository.set
 $1
 
         val persistedSettings = settingsRepository.settings.first()
-        if (persistedSettings.externalLibraryUri.isNotBlank()) return@launch
+        settingsState.first { it.externalLibraryUri == persistedSettings.externalLibraryUri }
         val games = gameRepository.observeGames().first { it.isNotEmpty() }
         val reconciler = InstalledLibraryReconciler(applicationContext.filesDir)
+        val externalLookup = externalLibraryContent.takeIf { persistedSettings.externalLibraryUri.isNotBlank() }
         games.forEach { game ->
-            if (reconciler.isMissing(game)) {
+            reconciler.reconciledState(game, externalLookup)?.let { state ->
                 gameRepository.setInstallStateAndAwait(
                     game.id,
-                    com.gamebox.os.domain.InstallState.MISSING_FILES,
+                    state,
                 )
             }
         }
@@ -245,6 +256,7 @@ if (-not $prepared) {
     }
     [ordered]@{
         Revision = $revision
+        BuildScriptHash = $buildScriptHash
         PatchHashes = $patchHashes
         TargetHashes = $targetHashes
         HomebrewHash = $homebrewHash

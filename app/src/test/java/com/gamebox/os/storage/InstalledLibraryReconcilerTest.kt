@@ -4,8 +4,7 @@ import com.gamebox.os.domain.Game
 import com.gamebox.os.domain.GameId
 import com.gamebox.os.domain.InstallState
 import com.gamebox.os.domain.LocalContentFile
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -24,7 +23,7 @@ class InstalledLibraryReconcilerTest {
     )
 
     @Test fun missingDownloadedContentIsNotReportedInstalled() {
-        assertTrue(InstalledLibraryReconciler(temporaryFolder.root).isMissing(game))
+        assertEquals(InstallState.MISSING_FILES, InstalledLibraryReconciler(temporaryFolder.root).reconciledState(game))
     }
 
     @Test fun presentDownloadedContentRemainsInstalled() {
@@ -32,7 +31,7 @@ class InstalledLibraryReconcilerTest {
         content.parentFile!!.mkdirs()
         content.writeBytes(byteArrayOf(1, 2, 3))
 
-        assertFalse(InstalledLibraryReconciler(temporaryFolder.root).isMissing(game))
+        assertEquals(null, InstalledLibraryReconciler(temporaryFolder.root).reconciledState(game))
     }
 
     @Test fun allFilesOfImportedContentMustExist() {
@@ -47,19 +46,53 @@ class InstalledLibraryReconcilerTest {
             ),
         )
 
-        assertTrue(InstalledLibraryReconciler(temporaryFolder.root).isMissing(imported))
+        assertEquals(InstallState.MISSING_FILES, InstalledLibraryReconciler(temporaryFolder.root).reconciledState(imported))
     }
 
     @Test fun nonInstalledStatesAreNotReconciled() {
-        assertFalse(
+        assertEquals(
+            null,
             InstalledLibraryReconciler(temporaryFolder.root)
-                .isMissing(game.copy(state = InstallState.NOT_INSTALLED)),
+                .reconciledState(game.copy(state = InstallState.NOT_INSTALLED)),
         )
+    }
+
+    @Test fun missingInternalDownloadPresentOnExternalLibraryRemainsInstalled() {
+        val lookup = ExternalInstalledContentLookup { _, path ->
+            assertEquals("remote/legal-homebrew/content.nes", path)
+            ExternalContentLookupResult.PRESENT
+        }
+
+        assertEquals(null, InstalledLibraryReconciler(temporaryFolder.root).reconciledState(game, lookup))
+    }
+
+    @Test fun missingDownloadOnReadableExternalLibraryIsMarkedMissing() {
+        val lookup = ExternalInstalledContentLookup { _, _ -> ExternalContentLookupResult.MISSING }
+
+        assertEquals(InstallState.MISSING_FILES, InstalledLibraryReconciler(temporaryFolder.root).reconciledState(game, lookup))
+    }
+
+    @Test fun unavailableExternalLibraryDoesNotLeaveGameMarkedInstalled() {
+        val lookup = ExternalInstalledContentLookup { _, _ -> ExternalContentLookupResult.UNAVAILABLE }
+
+        assertEquals(InstallState.MISSING_FILES, InstalledLibraryReconciler(temporaryFolder.root).reconciledState(game, lookup))
     }
 
     @Test fun pathsEscapingAppStorageAreMissing() {
         val imported = game.copy(localContentRelativePath = "../outside.nes")
 
-        assertTrue(InstalledLibraryReconciler(temporaryFolder.root).isMissing(imported))
+        assertEquals(InstallState.MISSING_FILES, InstalledLibraryReconciler(temporaryFolder.root).reconciledState(imported))
+    }
+
+    @Test fun restoredLocalFilesClearMissingState() {
+        val content = temporaryFolder.root.resolve("installed/remote/legal-homebrew/content.nes")
+        content.parentFile!!.mkdirs()
+        content.writeBytes(byteArrayOf(1, 2, 3))
+
+        assertEquals(
+            InstallState.INSTALLED,
+            InstalledLibraryReconciler(temporaryFolder.root)
+                .reconciledState(game.copy(state = InstallState.MISSING_FILES)),
+        )
     }
 }

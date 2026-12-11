@@ -23,6 +23,12 @@ data class ExternalGameContent(
     val sizeBytes: Long,
 )
 
+enum class ExternalContentLookupResult { PRESENT, MISSING, UNAVAILABLE }
+
+fun interface ExternalInstalledContentLookup {
+    fun lookup(gameId: String, relativePath: String): ExternalContentLookupResult
+}
+
 /**
  * Resolves only game-owned files below the persisted external library tree.
  *
@@ -32,7 +38,7 @@ data class ExternalGameContent(
 class ExternalLibraryContentStore(
     context: Context,
     private val treeUri: () -> String,
-) {
+) : ExternalInstalledContentLookup {
     private val applicationContext = context.applicationContext
     private val resolver = applicationContext.contentResolver
 
@@ -40,6 +46,35 @@ class ExternalLibraryContentStore(
         val file = resolve(gameId, relativePath) ?: return null
         return ExternalGameContent(file.uri, file.length().coerceAtLeast(0L))
     }
+
+    override fun lookup(gameId: String, relativePath: String): ExternalContentLookupResult =
+        runCatching {
+            val segments = externalLibrarySegments(gameId, relativePath)
+            val configured = treeUri().takeIf(String::isNotBlank)
+                ?: return ExternalContentLookupResult.UNAVAILABLE
+            val uri = runCatching { configured.toUri() }.getOrNull()
+                ?: return ExternalContentLookupResult.UNAVAILABLE
+            var current = DocumentFile.fromTreeUri(applicationContext, uri)
+                ?.takeIf { it.exists() && it.isDirectory && it.canRead() }
+                ?: return ExternalContentLookupResult.UNAVAILABLE
+            segments.forEachIndexed { index, segment ->
+                if (!current.isDirectory || !current.canRead()) {
+                    return ExternalContentLookupResult.UNAVAILABLE
+                }
+                val next = current.findFile(segment)
+                    ?: return ExternalContentLookupResult.MISSING
+                if (!next.exists()) return ExternalContentLookupResult.MISSING
+                if (index < segments.lastIndex && !next.isDirectory) {
+                    return ExternalContentLookupResult.MISSING
+                }
+                if (index == segments.lastIndex && !next.canRead()) {
+                    return ExternalContentLookupResult.UNAVAILABLE
+                }
+                current = next
+            }
+            if (current.isFile) ExternalContentLookupResult.PRESENT
+            else ExternalContentLookupResult.MISSING
+        }.getOrElse { ExternalContentLookupResult.UNAVAILABLE }
 
     fun open(content: ExternalGameContent): InputStream =
         requireNotNull(resolver.openInputStream(content.uri)) {
