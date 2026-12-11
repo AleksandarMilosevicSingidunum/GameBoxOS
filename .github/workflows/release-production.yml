@@ -65,8 +65,13 @@ jobs:
         run: |
           python -m unittest scripts/test_android_version_code.py scripts/test_create_apk_manifest.py
           version_code="$(python scripts/android-version-code.py "$RELEASE_TAG")"
+          rollback_version_code="$(python scripts/android-version-code.py "$ROLLBACK_TAG")"
+          if (( version_code <= rollback_version_code )); then
+            echo "Production versionCode ($version_code) must be newer than rollback versionCode ($rollback_version_code)." >&2
+            exit 1
+          fi
           echo "GAMEBOX_VERSION_CODE=$version_code" >> "$GITHUB_ENV"
-          echo "Android versionCode: $version_code"
+          echo "Android versionCode: $version_code (rollback: $rollback_version_code)"
 
       - uses: actions/setup-java@v5
         with:
