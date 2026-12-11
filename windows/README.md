@@ -43,10 +43,12 @@ DPAPI reconnect on a real paired profile, additional PC-runtime integrations, MS
 signing/install acceptance,
 packaging, and physical Windows acceptance testing. Authenticode signing and signed
 release upload are prepared through the protected `release-windows-production.yml`
-workflow. That workflow requires a previous signed release tag and, before publishing,
-installs it on a clean Windows runner, seeds a disposable library entry, upgrades to the
-candidate, rolls back in place, and checks that the entry survives each transition. This
-hosted lifecycle gate is not a substitute for clean-machine acceptance on a supported
+workflow. That workflow requires a previous known-good release tag. It uses that release's
+signed MSIX when available, or packages and signs its checksummed Windows ZIP with the
+current production certificate. Before publishing, it installs the rollback package on a
+clean Windows runner, seeds a disposable library and DPAPI pairing, upgrades to the
+candidate, rolls back in place, and checks that both records survive each transition.
+This hosted lifecycle gate is not a substitute for clean-machine acceptance on a supported
 user PC; it remains unverified until the protected release workflow completes.
 
 The local core harness verifies both cancellation before an owned-content upload

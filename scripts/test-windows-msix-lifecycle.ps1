@@ -9,13 +9,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-
-function To-PackageVersion([string] $tag) {
-    if ($tag -notmatch '^v(\d+)\.(\d+)\.(\d+)$') {
-        throw "Expected a stable vMAJOR.MINOR.PATCH tag, got '$tag'."
-    }
-    return [version]("$($Matches[1]).$($Matches[2]).$($Matches[3]).0")
-}
+. (Join-Path $PSScriptRoot 'windows-release-version.ps1')
 
 function Start-And-StopGameBox($package) {
     $appIdentity = "$($package.PackageFamilyName)!GameBoxWindows"
@@ -45,8 +39,8 @@ function Invoke-LifecycleFixture([string] $mode, [string] $stateRoot) {
     if ($LASTEXITCODE -ne 0) { throw "Windows package lifecycle data check failed ($mode)." }
 }
 
-$previous = To-PackageVersion $PreviousVersion
-$candidate = To-PackageVersion $CandidateVersion
+$previous = ConvertTo-GameBoxPackageVersion $PreviousVersion
+$candidate = ConvertTo-GameBoxPackageVersion $CandidateVersion
 if ($candidate -le $previous) { throw 'Candidate package must be newer than the rollback package.' }
 
 $previousPath = (Resolve-Path -LiteralPath $PreviousPackagePath).Path

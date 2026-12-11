@@ -6,9 +6,21 @@ concurrency:
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - feature/external-display-integration
+    paths:
+      - 'windows/**'
+      - 'scripts/*windows*'
+      - '.github/workflows/windows-ci.yml'
+      - '.github/workflows/release-windows-production.yml'
   pull_request:
     branches: [main]
+    paths:
+      - 'windows/**'
+      - 'scripts/*windows*'
+      - '.github/workflows/windows-ci.yml'
+      - '.github/workflows/release-windows-production.yml'
 
 permissions:
   contents: read
@@ -26,6 +38,13 @@ jobs:
           dotnet-version: 8.0.x
       - name: Run Windows core tests
         run: dotnet run --project windows/GameBox.Windows.Core.Tests/GameBox.Windows.Core.Tests.csproj --configuration Release
+      - name: Test Windows release version ordering
+        shell: pwsh
+        run: |
+          . ./scripts/windows-release-version.ps1
+          $versions = @('v0.1.0-alpha.1', 'v0.1.0-alpha.5', 'v0.1.0-beta.1', 'v0.1.0') | ForEach-Object { ConvertTo-GameBoxPackageVersion $_ }
+          if (($versions -join ',') -ne '0.1.0.1,0.1.0.5,0.1.0.500,0.1.0.999') { throw "Unexpected Windows package version order: $versions" }
+          if ($versions[0] -ge $versions[-1]) { throw 'Stable Windows package version must follow prereleases.' }
       - name: Test MSIX upgrade data fixture
         shell: pwsh
         run: |
