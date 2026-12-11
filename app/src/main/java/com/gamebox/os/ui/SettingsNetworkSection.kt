@@ -73,7 +73,7 @@ internal fun SettingsNetworkSection(
         onOpenAndroidNetworkSettings()
     }
     Text("GameBox Companion", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
-    Text("Enable local-network access for GameBox Remote and the Windows companion. Remote controls use a separate HTTP port on your Wi-Fi; the Windows companion keeps TLS.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f), fontSize = 12.sp)
+    Text("GameBox Remote uses unauthenticated, unencrypted HTTP on your Wi-Fi. Enable it only on a trusted network; any device there can send controls. Windows Companion uses pairing and TLS.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f), fontSize = 12.sp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(
             when {

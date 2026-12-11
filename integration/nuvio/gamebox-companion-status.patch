@@ -58,7 +58,7 @@ diff --git a/app/src/gamebox/java/com/gamebox/os/companion/CompanionEndpointServ
      }
  
      private fun route(
-@@ -371,6 +379,12 @@
+@@ -371,6 +379,14 @@
          server = null
          remoteServer = null
          discoverySocket = null
@@ -66,12 +66,14 @@ diff --git a/app/src/gamebox/java/com/gamebox/os/companion/CompanionEndpointServ
 +    }
 +
 +    private fun updateListenerStatus() {
-+        mutableListenersReady.value = server?.isBound == true &&
++        val ready = server?.isBound == true &&
 +            remoteServer?.isBound == true && discoverySocket?.isBound == true
++        mutableListenersReady.value = ready
++        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
      }
  
      override fun onCreate() {
-@@ -388,6 +402,8 @@
+@@ -388,6 +410,8 @@
          .build()
  
      companion object {
@@ -93,7 +95,7 @@ diff --git a/app/src/gamebox/java/com/gamebox/os/ui/SettingsNetworkSection.kt b/
      var showCompanionSecret by remember { mutableStateOf(false) }
 @@ -74,7 +75,13 @@
      Text("GameBox Companion", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
-     Text("Enable local-network access for GameBox Remote and the Windows companion. Remote controls use a separate HTTP port on your Wi-Fi; the Windows companion keeps TLS.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f), fontSize = 12.sp)
+     Text("GameBox Remote uses unauthenticated, unencrypted HTTP on your Wi-Fi. Enable it only on a trusted network; any device there can send controls. Windows Companion uses pairing and TLS.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f), fontSize = 12.sp)
      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
 -        Text(if (currentSettings.companionEnabled) "Companion active on port ${currentSettings.companionPort}" else "Companion disabled")
 +        Text(

@@ -383,8 +383,10 @@ class CompanionEndpointService : Service() {
     }
 
     private fun updateListenerStatus() {
-        mutableListenersReady.value = server?.isBound == true &&
+        val ready = server?.isBound == true &&
             remoteServer?.isBound == true && discoverySocket?.isBound == true
+        mutableListenersReady.value = ready
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
     }
 
     override fun onCreate() {
@@ -397,7 +399,10 @@ class CompanionEndpointService : Service() {
     private fun notification() = NotificationCompat.Builder(this, CHANNEL_ID)
         .setSmallIcon(android.R.drawable.stat_sys_upload)
         .setContentTitle("GameBox companion")
-        .setContentText("Paired companion is available on your local network.")
+        .setContentText(
+            if (listenersReady.value) "GameBox Remote and companion are listening on your local network."
+            else "Starting local-network listeners; some features may be unavailable.",
+        )
         .setOngoing(true)
         .build()
 

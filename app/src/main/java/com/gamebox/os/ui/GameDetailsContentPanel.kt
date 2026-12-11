@@ -114,7 +114,9 @@ internal fun GameDetailsContentPanel(
     )
     val installerUnavailable = !state.authorizedFixture && missingInstall &&
         (game.sourceUrl == null || game.expectedSha256 == null)
-    val howToPlay = if (installerUnavailable) {
+    val howToPlay = if (!state.hasApprovedEmulator) {
+        "No approved emulator is available for ${game.platform}. You can import the game into your library, but GameBox cannot launch it yet."
+    } else if (installerUnavailable) {
         "How to play: no verified installer is configured. Use Import your copy below, then press Play after verification."
     } else {
         "How to play: install this authorized game, install the approved emulator shown in Game settings, then press Play after verification."

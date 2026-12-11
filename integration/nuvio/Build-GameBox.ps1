@@ -24,6 +24,7 @@ $patches = @(
     (Join-Path $PSScriptRoot 'gamebox-remote.patch'),
     (Join-Path $PSScriptRoot 'gamebox-catalog-fixture.patch'),
     (Join-Path $PSScriptRoot 'gamebox-external-display-manifest.patch'),
+    (Join-Path $PSScriptRoot 'gamebox-companion-manifest.patch'),
     (Join-Path $PSScriptRoot 'gamebox-external-display.patch'),
     (Join-Path $PSScriptRoot 'gamebox-release-version.patch'),
     (Join-Path $PSScriptRoot 'gamebox-remote-timeout.patch'),
@@ -118,6 +119,12 @@ if (-not $prepared) {
 # `.fileprovider` for APK installs and subtitle caches. Android accepts both.
 $mergedManifest = Join-Path $Checkout 'app/src/main/AndroidManifest.xml'
 $manifestText = [System.IO.File]::ReadAllText($mergedManifest)
+$remoteServicePattern = '<service\b(?=[^>]*android:name="com\.gamebox\.os\.companion\.CompanionEndpointService")(?=[^>]*android:foregroundServiceType="connectedDevice")[^>]*/>'
+if (-not [regex]::IsMatch($manifestText, $remoteServicePattern) -or
+    -not $manifestText.Contains('android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE') -or
+    -not $manifestText.Contains('android.permission.CHANGE_NETWORK_STATE')) {
+    throw 'The merged manifest is missing GameBox Remote service registration or its connected-device foreground type.'
+}
 $gameBoxProviderAuthority = 'android:authorities="${applicationId}.files;${applicationId}.fileprovider"'
 $nuvioProviderAuthority = 'android:authorities="${applicationId}.fileprovider"'
 if ($manifestText.Contains($nuvioProviderAuthority)) {

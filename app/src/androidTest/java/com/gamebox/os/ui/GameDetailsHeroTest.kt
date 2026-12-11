@@ -201,6 +201,37 @@ class GameDetailsHeroTest {
     }
 
     @Test
+    fun unsupportedUninstalledGameExplainsImportWillNotBePlayable() {
+        val game = testGame(InstallState.NOT_INSTALLED).copy(platform = "Switch")
+        compose.setContent {
+            MaterialTheme {
+                GameDetailsContentPanel(
+                    state = GameDetailsContentState(
+                        game = game,
+                        requiredEmulatorCore = null,
+                        authorizedState = AuthorizedDownloadState(),
+                        launchState = LaunchUiState(),
+                        authorizedFixture = false,
+                        workerActive = false,
+                        saveDescription = "No managed save files found",
+                        compact = true,
+                        hasApprovedEmulator = false,
+                    ),
+                    actions = GameDetailsContentActions(
+                        onPrimaryAction = {}, onCancelDownload = {}, onPlay = {}, onUninstall = {},
+                        onPauseDownload = {}, onToggleFavorite = {}, onBack = {},
+                        onRefreshSaves = {}, onCancelPreparation = {},
+                    ),
+                )
+            }
+        }
+
+        compose.onNodeWithText(
+            "No approved emulator is available for Switch. You can import the game into your library, but GameBox cannot launch it yet.",
+        ).assertIsDisplayed()
+    }
+
+    @Test
     fun dpadDownFromPrimaryActionFocusesVimmDownloadAction() {
         var storeOpens = 0
         val game = testGame(InstallState.INSTALLED)

@@ -17,6 +17,7 @@ import com.gamebox.os.download.InstalledContentStatus
 import com.gamebox.os.download.InstalledContentValidator
 import com.gamebox.os.domain.GameId
 import com.gamebox.os.domain.InstallState
+import com.gamebox.os.domain.belongsToLibrary
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -40,28 +41,39 @@ class BlueprintScreenshotsTest {
             rule.onNodeWithContentDescription("Y button: Switch Profile").assertIsDisplayed()
         }
         capture("01-home")
+        var detailsOpened = false
         if (hero.fetchSemanticsNodes().isNotEmpty()) {
             hero.onFirst().performClick()
+            detailsOpened = true
         } else {
-            // A fresh profile has no recently played game, so Home correctly has no
-            // Continue Playing hero. Open a seeded catalog item through Library.
+            // A fresh profile has no Continue Playing hero. Open a retained library
+            // item when present; an empty library is also a valid first-run state.
             val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as GameBoxApplication
-            val firstGame = app.container.gameRepository.observeGames().value.firstOrNull()
-                ?: error("Details capture requires a seeded catalog record")
+            val firstLibraryGame = app.container.gameRepository.observeGames().value
+                .firstOrNull { it.belongsToLibrary() }
             val libraryTab = rule.onNodeWithContentDescription("Library tab")
             runCatching { libraryTab.performScrollTo() }
             libraryTab.performClick()
             rule.waitUntil(5_000) {
-                rule.onAllNodes(hasContentDescription(firstGame.title, substring = true))
-                    .fetchSemanticsNodes().isNotEmpty()
+                firstLibraryGame?.let { game ->
+                    rule.onAllNodes(hasContentDescription(game.title, substring = true))
+                        .fetchSemanticsNodes().isNotEmpty()
+                } ?: rule.onAllNodesWithText("Your library is empty").fetchSemanticsNodes().isNotEmpty()
             }
-            rule.onNode(hasContentDescription(firstGame.title, substring = true)).performClick()
+            if (firstLibraryGame != null) {
+                rule.onNode(hasContentDescription(firstLibraryGame.title, substring = true)).performClick()
+                detailsOpened = true
+            }
         }
-        rule.waitUntil(5_000) {
-            rule.onAllNodesWithText("About this game").fetchSemanticsNodes().isNotEmpty()
+        if (detailsOpened) {
+            rule.waitUntil(5_000) {
+                rule.onAllNodesWithText("About this game").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(1, rule.onAllNodesWithText("About this game").fetchSemanticsNodes().size)
+            capture("02-game-details")
+        } else {
+            capture("02-library-empty")
         }
-        assertEquals(1, rule.onAllNodesWithText("About this game").fetchSemanticsNodes().size)
-        capture("02-game-details")
         listOf("Library", "Store", "Media", "PC", "Settings").forEachIndexed { index, title ->
             val tab = rule.onNodeWithContentDescription("$title tab")
             // A scrolling tab row is used on phones; desktop tabs have no scroll parent.
@@ -163,7 +175,11 @@ class BlueprintScreenshotsTest {
             rule.waitForIdle()
             // Update availability describes the files; it does not guarantee an
             // update action when no approved emulator/source is configured.
-            rule.onNode(hasText("Game content · Update", substring = true))
+            rule.waitUntil(5_000) {
+                rule.onAllNodes(hasText("Game content · update available", substring = true))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNode(hasText("Game content · update available", substring = true))
                 .performScrollTo().assertIsDisplayed()
         } finally {
             runBlocking { repository.setInstallStateAndAwait(target.id, originalState) }

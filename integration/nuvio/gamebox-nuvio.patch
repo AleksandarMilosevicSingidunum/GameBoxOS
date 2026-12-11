@@ -3544,7 +3544,7 @@ index 000000000..793c74a10
 +    private fun notification() = NotificationCompat.Builder(this, CHANNEL_ID)
 +        .setSmallIcon(android.R.drawable.stat_sys_upload)
 +        .setContentTitle("GameBox companion")
-+        .setContentText("Paired companion is available on your local network.")
++        .setContentText(if (listenersReady.value) "GameBox Remote and companion are listening on your local network." else "Starting local-network listeners; some features may be unavailable.")
 +        .setOngoing(true)
 +        .build()
 +
@@ -35728,7 +35728,7 @@ index 000000000..42f80a3ea
 +        onOpenAndroidNetworkSettings()
 +    }
 +    Text("GameBox Companion", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
-+    Text("Enable local-network access for GameBox Remote and the Windows companion. Remote controls use a separate HTTP port on your Wi-Fi; the Windows companion keeps TLS.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f), fontSize = 12.sp)
++    Text("GameBox Remote uses unauthenticated, unencrypted HTTP on your Wi-Fi. Enable it only on a trusted network; any device there can send controls. Windows Companion uses pairing and TLS.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f), fontSize = 12.sp)
 +    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
 +        Text(if (currentSettings.companionEnabled) "Companion active on port ${currentSettings.companionPort}" else "Companion disabled")
 +        BlueprintSwitch(
