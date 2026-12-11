@@ -133,6 +133,11 @@ class BlueprintScreenshotsTest {
         if (rule.activity.resources.configuration.screenWidthDp >= 900) {
             rule.onNodeWithContentDescription("Open download activity").performClick()
         } else {
+            // Semantics clicks do not guarantee keyboard focus. Put focus on the
+            // selected controller tab before verifying the Start-button shortcut.
+            rule.onNodeWithContentDescription("Settings tab")
+                .performSemanticsAction(SemanticsActions.RequestFocus)
+                .assertIsFocused()
             sendButton(KeyEvent.KEYCODE_BUTTON_START)
             rule.onNodeWithContentDescription("Controller quick actions").assertIsDisplayed()
             // Settings may also expose a Downloads section chip in the same compact
