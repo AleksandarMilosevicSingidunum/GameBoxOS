@@ -10,6 +10,9 @@ on:
       - main
       - feature/day-zero-shell
       - feature/external-display-integration
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   pull_request:
     branches:
       - main
