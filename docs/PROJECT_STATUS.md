@@ -4,7 +4,7 @@ Updated 11 December 2026. **Not production-ready.** Historical build and device 
 
 ## Latest verified source and build
 
-- Source commit [`37a51e9a`](https://github.com/AleksandarMilosevicSingidunum/GameBoxOS/commit/37a51e9a92bb2fc155db6774727ba784f0d7a0ba) is pushed to `feature/external-display-integration`. Its first CI attempt was canceled by rapid follow-up pushes before checks ran; this update makes docs-only pushes skip Android CI so they cannot interrupt code validation. Verify the fresh branch run before treating CI as passed.
+- Source commit [`37a51e9a`](https://github.com/AleksandarMilosevicSingidunum/GameBoxOS/commit/37a51e9a92bb2fc155db6774727ba784f0d7a0ba) is pushed to `feature/external-display-integration`. Its first CI attempt was canceled before checks ran; docs-only pushes now skip Android CI. Fresh branch-head run [48723217900](https://github.com/AleksandarMilosevicSingidunum/GameBoxOS/actions/runs/48723217900) is queued; do not treat CI as passed until it finishes.
 - Pinned GameBox TV integration: `b7028012fbc19379974a005ae3ae79ac6787822d`.
 - Focused unit tests for pointer bounds, emulator availability labels, and installed-content reconciliation passed; Android instrumentation sources compiled. A fresh pinned integration checkout passed `:app:compileFullDebugKotlin` and `:app:assembleFullDebug`.
 - Latest local merged debug APK: arm64, SHA-256 `2C8CB048FC9F37AF04A64CAFBD79FACCD4592CADCC6BF9276E0E3CE47C9CE586`. It is unsigned/debug and was not installed; it is not the signed production candidate.
