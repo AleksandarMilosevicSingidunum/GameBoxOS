@@ -132,6 +132,103 @@ jobs:
           python scripts/create-apk-manifest.py "$asset" "$RELEASE_TAG" PRODUCTION "GameBoxOS-$RELEASE_TAG-manifest.json" "$ROLLBACK_TAG" --source-commit "$source_commit" --signing "production-keystore" --integration-revision "$integration_revision" --integration-patch-sha256 "$patch_digest"
           test -s "GameBoxOS-$RELEASE_TAG-manifest.json"
 
+      - name: Download and verify the previous signed release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous_dir="$RUNNER_TEMP/previous"
+          mkdir -p "$previous_dir"
+          gh release download "$ROLLBACK_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "GameBoxOS-$ROLLBACK_TAG.apk" \
+            --pattern "GameBoxOS-$ROLLBACK_TAG.apk.sha256" \
+            --dir "$previous_dir"
+          (
+            cd "$previous_dir"
+            sha256sum --check "GameBoxOS-$ROLLBACK_TAG.apk.sha256"
+          )
+          build_tools="$ANDROID_HOME/build-tools/36.0.0"
+          previous="$previous_dir/GameBoxOS-$ROLLBACK_TAG.apk"
+          candidate="GameBoxOS-$RELEASE_TAG.apk"
+          previous_info="$("$build_tools/aapt" dump badging "$previous" | sed -n "s/^package: name='\\([^']*\\)' versionCode='\\([^']*\\)'.*/\\1 \\2/p")"
+          candidate_info="$("$build_tools/aapt" dump badging "$candidate" | sed -n "s/^package: name='\\([^']*\\)' versionCode='\\([^']*\\)'.*/\\1 \\2/p")"
+          read -r previous_package previous_code <<< "$previous_info"
+          read -r candidate_package candidate_code <<< "$candidate_info"
+          [[ "$previous_package" == com.gamebox.os && "$candidate_package" == com.gamebox.os ]]
+          [[ "$candidate_code" -gt "$previous_code" ]]
+          signer() { "$build_tools/apksigner" verify --print-certs "$1" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1; }
+          previous_signer="$(signer "$previous")"
+          candidate_signer="$(signer "$candidate")"
+          [[ -n "$previous_signer" && "$previous_signer" == "$candidate_signer" ]]
+          echo "PREVIOUS_APK=$previous" >> "$GITHUB_ENV"
+          echo "PREVIOUS_VERSION_CODE=$previous_code" >> "$GITHUB_ENV"
+          echo "Candidate upgrade: $previous_code -> $candidate_code; signer $candidate_signer"
+
+      - name: Enable KVM for Android rollback acceptance
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Verify clean install, upgrade, and Android rollback
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          PREVIOUS_APK: ${{ env.PREVIOUS_APK }}
+          CANDIDATE_APK: GameBoxOS-${{ inputs.tag }}.apk
+          PREVIOUS_VERSION_CODE: ${{ env.PREVIOUS_VERSION_CODE }}
+          CANDIDATE_VERSION_CODE: ${{ env.GAMEBOX_VERSION_CODE }}
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7_pro
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            set -euo pipefail
+            package=com.gamebox.os
+            assert_version() {
+              local expected="$1"
+              local installed
+              installed="$(adb shell dumpsys package "$package" | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -n 1 | tr -d '\r')"
+              [[ "$installed" == "$expected" ]] || { echo "Expected versionCode $expected, found $installed" >&2; exit 1; }
+            }
+            launch_and_check() {
+              adb shell am force-stop "$package"
+              adb logcat -c
+              adb shell monkey -p "$package" -c android.intent.category.LAUNCHER 1
+              for attempt in $(seq 1 20); do
+                pid="$(adb shell pidof "$package" | tr -d '\r')"
+                [[ -n "$pid" ]] && break
+                sleep 1
+              done
+              [[ -n "${pid:-}" ]] || { adb logcat -d -t 3000; exit 1; }
+              sleep 3
+              runtime_log="$(adb logcat -d -s AndroidRuntime:E)"
+              if grep -q 'FATAL EXCEPTION' <<< "$runtime_log"; then printf '%s\n' "$runtime_log"; exit 1; fi
+            }
+            adb wait-for-device
+            adb install "$PREVIOUS_APK"
+            assert_version "$PREVIOUS_VERSION_CODE"
+            launch_and_check
+
+            adb install --enable-rollback "$CANDIDATE_APK"
+            assert_version "$CANDIDATE_VERSION_CODE"
+            launch_and_check
+            rollback_state="$(adb shell dumpsys rollback)"
+            grep -q 'available' <<< "$rollback_state"
+            grep -q "$package" <<< "$rollback_state"
+
+            adb shell pm rollback-app "$package"
+            for attempt in $(seq 1 30); do
+              installed="$(adb shell dumpsys package "$package" | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -n 1 | tr -d '\r')"
+              [[ "$installed" == "$PREVIOUS_VERSION_CODE" ]] && break
+              sleep 1
+            done
+            assert_version "$PREVIOUS_VERSION_CODE"
+            launch_and_check
+            echo "Android clean install, signed in-place upgrade, and platform rollback passed."
+
       - name: Upload signed release
         env:
           GH_TOKEN: ${{ github.token }}
