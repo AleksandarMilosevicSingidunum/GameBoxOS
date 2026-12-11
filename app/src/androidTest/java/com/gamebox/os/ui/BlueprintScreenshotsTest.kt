@@ -157,7 +157,8 @@ class BlueprintScreenshotsTest {
             browseStore.assertCountEquals(1)
             browseStore.onFirst().assertIsFocused()
         } else {
-            rule.onNodeWithText("Downloads").assertIsDisplayed()
+            rule.onNodeWithText("Manage active transfers, completed games, and verified installation")
+                .assertIsDisplayed()
         }
         capture("08-downloads")
         capturePopulatedLayout()
