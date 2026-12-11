@@ -70,6 +70,10 @@ $managedTargets = $patchTargets + @(
     'app/src/main/res/xml/backup_rules.xml',
     'app/src/main/res/xml/data_extraction_rules.xml',
     'app/src/gamebox/java/com/gamebox/os/storage/ExternalLibraryContentStore.kt',
+    'app/src/gamebox/java/com/gamebox/os/companion/CompanionEndpointService.kt',
+    'app/src/gamebox/java/com/gamebox/os/TrackedSourceBrowserActivity.kt',
+    'app/src/gamebox/java/com/gamebox/os/ui/GameStatusIndicators.kt',
+    'app/src/gamebox/java/com/gamebox/os/ui/DiscoveryDetailsScreen.kt',
     'app/src/gamebox/java/com/gamebox/os/storage/InstalledLibraryReconciler.kt'
 )
 $prepared = $false
@@ -180,6 +184,21 @@ if (-not (Test-Path -LiteralPath $externalStoreSource -PathType Leaf)) {
 }
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $externalStoreTarget) | Out-Null
 Copy-Item -LiteralPath $externalStoreSource -Destination $externalStoreTarget -Force
+$sharedGameBoxSources = @(
+    @('app/src/main/java/com/gamebox/os/companion/CompanionEndpointService.kt', 'app/src/gamebox/java/com/gamebox/os/companion/CompanionEndpointService.kt'),
+    @('app/src/main/java/com/gamebox/os/TrackedSourceBrowserActivity.kt', 'app/src/gamebox/java/com/gamebox/os/TrackedSourceBrowserActivity.kt'),
+    @('app/src/main/java/com/gamebox/os/ui/GameStatusIndicators.kt', 'app/src/gamebox/java/com/gamebox/os/ui/GameStatusIndicators.kt'),
+    @('app/src/main/java/com/gamebox/os/ui/DiscoveryDetailsScreen.kt', 'app/src/gamebox/java/com/gamebox/os/ui/DiscoveryDetailsScreen.kt')
+)
+foreach ($sourceTarget in $sharedGameBoxSources) {
+    $source = Join-Path $repoRoot $sourceTarget[0]
+    $target = Join-Path $Checkout $sourceTarget[1]
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+        throw "Shared GameBox source is missing: $source"
+    }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+    Copy-Item -LiteralPath $source -Destination $target -Force
+}
 if (-not (Test-Path -LiteralPath $reconcilerSource -PathType Leaf)) {
     throw "Installed library reconciliation source is missing: $reconcilerSource"
 }

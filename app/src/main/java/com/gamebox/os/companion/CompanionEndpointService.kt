@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.gamebox.os.GameBoxApplication
 import com.gamebox.os.settings.SettingsRepository
 import kotlinx.coroutines.flow.first
@@ -39,19 +40,33 @@ class CompanionEndpointService : Service() {
     @Volatile private var discoverySocket: DatagramSocket? = null
     @Volatile private var restartRequested = false
     private var listenersStarted = false
+    private var foregroundStarted = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action ?: ACTION_START
-        if (action != ACTION_STOP && !runBlocking {
-                SettingsRepository(applicationContext).settings.first().companionEnabled
-            }
-        ) {
+        if (action == ACTION_STOP) {
+            listenersStarted = false
             stopListener()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            foregroundStarted = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (action !in setOf(ACTION_START, ACTION_RESTART)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        startForeground(NOTIFICATION_ID, notification())
+        foregroundStarted = true
+        if (!runBlocking { SettingsRepository(applicationContext).settings.first().companionEnabled }) {
+            listenersStarted = false
+            stopListener()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            foregroundStarted = false
             stopSelf()
             return START_NOT_STICKY
         }
         when (action) {
-            ACTION_STOP -> { listenersStarted = false; stopListener(); stopSelf(); return START_NOT_STICKY }
             ACTION_RESTART -> {
                 restartRequested = true
                 stopListener()
@@ -63,7 +78,6 @@ class CompanionEndpointService : Service() {
             ACTION_START -> {
                 if (!listenersStarted) {
                     listenersStarted = true
-                    startForeground(NOTIFICATION_ID, notification())
                     executor.execute(::serve)
                     remoteExecutor.execute(::serveRemote)
                     discoveryExecutor.execute(::advertise)
@@ -86,6 +100,7 @@ class CompanionEndpointService : Service() {
         listenersStarted = false
         stopListener()
         stopForeground(STOP_FOREGROUND_REMOVE)
+        foregroundStarted = false
         stopSelf(startId)
     }
 
@@ -386,7 +401,9 @@ class CompanionEndpointService : Service() {
         val ready = server?.isBound == true &&
             remoteServer?.isBound == true && discoverySocket?.isBound == true
         mutableListenersReady.value = ready
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
+        if (foregroundStarted) {
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
+        }
     }
 
     override fun onCreate() {
@@ -415,8 +432,14 @@ class CompanionEndpointService : Service() {
         private const val ACTION_RESTART = "com.gamebox.os.action.RESTART_COMPANION"
         private const val CHANNEL_ID = "gamebox_companion"
         private const val NOTIFICATION_ID = 2_401
-        fun start(context: Context) = context.startForegroundService(Intent(context, CompanionEndpointService::class.java).setAction(ACTION_START))
+        fun start(context: Context) = ContextCompat.startForegroundService(
+            context,
+            Intent(context, CompanionEndpointService::class.java).setAction(ACTION_START),
+        )
         fun stop(context: Context) = context.startService(Intent(context, CompanionEndpointService::class.java).setAction(ACTION_STOP))
-        fun restart(context: Context) = context.startService(Intent(context, CompanionEndpointService::class.java).setAction(ACTION_RESTART))
+        fun restart(context: Context) = ContextCompat.startForegroundService(
+            context,
+            Intent(context, CompanionEndpointService::class.java).setAction(ACTION_RESTART),
+        )
     }
 }

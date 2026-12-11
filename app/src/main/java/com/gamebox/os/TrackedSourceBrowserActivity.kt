@@ -11,6 +11,8 @@ import android.os.Bundle
 import android.os.Environment
 import android.view.KeyEvent
 import android.view.KeyCharacterMap
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -25,9 +27,20 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -129,6 +142,7 @@ class TrackedSourceBrowserActivity : ComponentActivity() {
     private var popupWebView: WebView? = null
     private var allowControllerPopup = false
     private val pageLoadProgress = mutableIntStateOf(0)
+    private val remotePointerPosition = mutableStateOf<Offset?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
@@ -217,10 +231,20 @@ class TrackedSourceBrowserActivity : ComponentActivity() {
                         progress = pageLoadProgress.intValue,
                         loadingDescription = getString(R.string.tracked_source_loading_page),
                     )
-                    AndroidView(
-                        factory = { browserContainer },
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    )
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        AndroidView(
+                            factory = { browserContainer },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        remotePointerPosition.value?.let { point ->
+                            Box(
+                                Modifier.offset { IntOffset(point.x.toInt(), point.y.toInt()) }
+                                    .size(22.dp)
+                                    .background(Color.White, CircleShape)
+                                    .border(2.dp, Color(0xFF5A7EFF), CircleShape),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -254,7 +278,42 @@ class TrackedSourceBrowserActivity : ComponentActivity() {
                 dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL, 0))
                 dispatchKeyEvent(KeyEvent(now, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL, 0))
             }
-            is CompanionRemoteCommand.MouseMove, CompanionRemoteCommand.MouseClick, CompanionRemoteCommand.MouseHide -> Unit
+            is CompanionRemoteCommand.MouseMove -> moveRemotePointer(command)
+            CompanionRemoteCommand.MouseClick -> clickRemotePointer()
+            CompanionRemoteCommand.MouseHide -> remotePointerPosition.value = null
+        }
+    }
+
+    private fun activeBrowserView(): WebView? = popupWebView ?: if (::webView.isInitialized) webView else null
+
+    private fun moveRemotePointer(command: CompanionRemoteCommand.MouseMove) {
+        val active = activeBrowserView() ?: return
+        val point = nextRemotePointerPoint(active.width, active.height, remotePointerPosition.value, command.dx, command.dy)
+            ?: return
+        remotePointerPosition.value = point
+        val now = SystemClock.uptimeMillis()
+        val event = MotionEvent.obtain(now, now, MotionEvent.ACTION_HOVER_MOVE, point.x, point.y, 0).apply {
+            source = InputDevice.SOURCE_MOUSE
+        }
+        try {
+            active.dispatchGenericMotionEvent(event)
+        } finally {
+            event.recycle()
+        }
+    }
+
+    private fun clickRemotePointer() {
+        val active = activeBrowserView() ?: return
+        val point = remotePointerPosition.value ?: return
+        val downTime = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, point.x, point.y, 0)
+        val up = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, point.x, point.y, 0)
+        try {
+            active.dispatchTouchEvent(down)
+            active.dispatchTouchEvent(up)
+        } finally {
+            down.recycle()
+            up.recycle()
         }
     }
 
@@ -565,4 +624,19 @@ class TrackedSourceBrowserActivity : ComponentActivity() {
         const val EXTRA_GAME_BACKGROUND = "game_background"
         const val EXTRA_GAME_LOGO = "game_logo"
     }
+}
+
+internal fun nextRemotePointerPoint(
+    width: Int,
+    height: Int,
+    current: Offset?,
+    dx: Int,
+    dy: Int,
+): Offset? {
+    if (width <= 0 || height <= 0) return null
+    val origin = current ?: Offset(width / 2f, height / 2f)
+    return Offset(
+        (origin.x + dx).coerceIn(0f, (width - 1).toFloat()),
+        (origin.y + dy).coerceIn(0f, (height - 1).toFloat()),
+    )
 }

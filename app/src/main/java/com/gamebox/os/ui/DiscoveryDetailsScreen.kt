@@ -29,6 +29,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gamebox.os.data.GameRepository
 import com.gamebox.os.data.DiscoveryGame
+import com.gamebox.os.domain.Game
+import com.gamebox.os.domain.InstallState
+import com.gamebox.os.launch.EmulatorCapabilityRegistry
 import com.gamebox.os.importer.AuthorizedRomImporter
 import com.gamebox.os.importer.RomImportPolicy
 import com.gamebox.os.importer.BrowserDownloadStatus
@@ -65,6 +68,19 @@ internal fun DiscoveryDetailsScreen(
     val documentPickerOptions = remember(context) { externalDisplayActivityResultOptions(context) }
     val importWorkflow = remember(context, importer, repository, game, platformName) {
         DiscoveryImportWorkflow(context, importer, repository, game, platformName)
+    }
+    val hasApprovedEmulator = remember(game.id, platformName) {
+        EmulatorCapabilityRegistry().hasApprovedAdapter(
+            Game(
+                id = game.id,
+                title = game.title,
+                platform = platformName,
+                year = 0,
+                genre = "",
+                sizeMb = 0,
+                state = InstallState.NOT_INSTALLED,
+            ),
+        )
     }
     val browserDownloadStore = remember(context) {
         (context.applicationContext as com.gamebox.os.GameBoxApplication).browserDownloadStore
@@ -237,6 +253,14 @@ internal fun DiscoveryDetailsScreen(
                     Text(heroDescription,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 540.dp).padding(top = 9.dp))
+                    if (!hasApprovedEmulator) {
+                        Text(
+                            "Store only: GameBox has no approved emulator for $platformName, so this copy cannot be launched here.",
+                            color = MaterialTheme.colorScheme.tertiary,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
                     Spacer(Modifier.height(12.dp))
                     DiscoveryDetailsHeroActions(
                         compact = narrow,

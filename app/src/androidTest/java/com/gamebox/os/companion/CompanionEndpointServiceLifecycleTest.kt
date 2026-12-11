@@ -55,6 +55,10 @@ class CompanionEndpointServiceLifecycleTest {
                 "Stopping the companion must invalidate an open remote pairing code",
                 ActiveCompanionRemotePairing.consume(pendingPairingCode),
             )
+            CompanionEndpointService.restart(context)
+            assertTrue(awaitStatus(port, secret, fingerprint).startsWith("HTTP/1.1 200"))
+            awaitListenersReady()
+            assertTrue("Foreground restart should restore all listeners", CompanionEndpointService.listenersReady.value)
         } finally {
             CompanionEndpointService.stop(context)
             awaitUnavailable(port)

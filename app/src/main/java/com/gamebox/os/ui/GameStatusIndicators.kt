@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,30 +39,54 @@ import androidx.compose.ui.unit.sp
 import com.gamebox.os.domain.DownloadJob
 import com.gamebox.os.domain.Game
 import com.gamebox.os.domain.InstallState
+import com.gamebox.os.launch.EmulatorCapabilityRegistry
+
+internal fun gameAvailabilityLabel(game: Game, hasApprovedEmulator: Boolean): String = when {
+    game.state in setOf(InstallState.INSTALLED, InstallState.UPDATE_AVAILABLE) && !hasApprovedEmulator -> "Stored only"
+    game.state == InstallState.NOT_INSTALLED && !game.sourceUrl.isNullOrBlank() -> "Available"
+    game.state == InstallState.NOT_INSTALLED -> "Import copy"
+    game.state == InstallState.INSTALLED -> "Installed"
+    game.state == InstallState.UPDATE_AVAILABLE -> "Update"
+    game.state == InstallState.QUEUED -> "Queued"
+    game.state == InstallState.DOWNLOADING -> "Downloading"
+    game.state == InstallState.PAUSED -> "Paused"
+    game.state == InstallState.VERIFYING -> "Verifying"
+    game.state == InstallState.INSTALLING -> "Installing"
+    game.state == InstallState.MISSING_FILES -> "Missing files"
+    else -> "Retry"
+}
 
 @Composable
 internal fun GameAvailabilityBadge(game: Game, modifier: Modifier = Modifier) {
-    val availableFromSource = game.state == InstallState.NOT_INSTALLED && !game.sourceUrl.isNullOrBlank()
-    val (label, icon) = when {
-        availableFromSource -> "Available" to Icons.Rounded.CloudDownload
-        game.state == InstallState.NOT_INSTALLED -> "Import copy" to Icons.Rounded.FolderOpen
-        game.state == InstallState.INSTALLED -> "Installed" to Icons.Rounded.CheckCircle
-        game.state == InstallState.UPDATE_AVAILABLE -> "Update" to Icons.Rounded.SystemUpdate
-        game.state == InstallState.QUEUED -> "Queued" to Icons.Rounded.Schedule
-        game.state == InstallState.DOWNLOADING -> "Downloading" to Icons.Rounded.Downloading
-        game.state == InstallState.PAUSED -> "Paused" to Icons.Rounded.PauseCircle
-        game.state == InstallState.VERIFYING -> "Verifying" to Icons.Rounded.Verified
-        game.state == InstallState.INSTALLING -> "Installing" to Icons.Rounded.InstallMobile
-        game.state == InstallState.MISSING_FILES -> "Missing files" to Icons.Rounded.FolderOff
-        else -> "Retry" to Icons.Rounded.ErrorOutline
+    val hasApprovedEmulator = remember(game.id, game.platform, game.emulatorPackage, game.localContentRelativePath) {
+        EmulatorCapabilityRegistry().hasApprovedAdapter(game)
     }
+    val storedOnly = game.state in setOf(InstallState.INSTALLED, InstallState.UPDATE_AVAILABLE) && !hasApprovedEmulator
+    val label = gameAvailabilityLabel(game, hasApprovedEmulator)
+    val icon = when {
+        storedOnly -> Icons.Rounded.FolderOpen
+        game.state == InstallState.NOT_INSTALLED && !game.sourceUrl.isNullOrBlank() -> Icons.Rounded.CloudDownload
+        game.state == InstallState.NOT_INSTALLED -> Icons.Rounded.FolderOpen
+        game.state == InstallState.INSTALLED -> Icons.Rounded.CheckCircle
+        game.state == InstallState.UPDATE_AVAILABLE -> Icons.Rounded.SystemUpdate
+        game.state == InstallState.QUEUED -> Icons.Rounded.Schedule
+        game.state == InstallState.DOWNLOADING -> Icons.Rounded.Downloading
+        game.state == InstallState.PAUSED -> Icons.Rounded.PauseCircle
+        game.state == InstallState.VERIFYING -> Icons.Rounded.Verified
+        game.state == InstallState.INSTALLING -> Icons.Rounded.InstallMobile
+        game.state == InstallState.MISSING_FILES -> Icons.Rounded.FolderOff
+        else -> Icons.Rounded.ErrorOutline
+    }
+    val description = if (storedOnly) "Availability: Stored only; no approved emulator for ${game.platform}"
+    else "Availability: $label"
     val accent = when {
+        storedOnly -> Color(0xFFFFC46B)
         game.state == InstallState.INSTALLED -> Color(0xFF58D68D)
         game.state in setOf(InstallState.FAILED, InstallState.MISSING_FILES) -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.primary
     }
     Surface(
-        modifier = modifier.semantics { contentDescription = "Availability: $label" },
+        modifier = modifier.semantics { contentDescription = description },
         shape = RoundedCornerShape(5.dp),
         color = Color(0xDC07101A),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.82f)),
