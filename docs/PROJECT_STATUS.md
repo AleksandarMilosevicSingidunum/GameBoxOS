@@ -8,8 +8,9 @@ Updated 11 December 2026. **Not production-ready.** Historical build and device 
 - Pinned GameBox TV integration: `b7028012fbc19379974a005ae3ae79ac6787822d`.
 - Nine focused installed-content reconciliation tests passed. A fresh pinned integration checkout prepared, `:app:compileFullDebugKotlin` passed, and `:app:assembleFullDebug` passed.
 - Local merged debug APK: GameBox `1.2.0-beta.3`, package `com.gamebox.os.debug`, arm64, SHA-256 `249CEF46DEA44A9468CA1345BAB1C66272ABEF5B8C74530BFFBC57C08D2DDF62`. This is a debug artifact, not a signed production release; it was not installed on a device.
-- GitHub workflow [48719274601](https://github.com/AleksandarMilosevicSingidunum/GameBoxOS/actions/runs/48719274601) for this commit is running. It covers the merged app, unit tests, and Android instrumentation; results are pending.
+- Current and historical CI results are tracked on [GitHub Actions for this branch](https://github.com/AleksandarMilosevicSingidunum/GameBoxOS/actions?query=branch%3Afeature%2Fexternal-display-integration). A green CI result is necessary but does not replace HONOR/TV acceptance.
 - Startup reconciliation now checks imported files and internal or external installed content, reports missing or unavailable content as missing, and restores the Installed state when recorded files are present again. The merge script copies the matching SAF store and validates its own source hash to reject stale prepared checkouts.
+- The Windows core regression harness passed; a self-contained win-x64 publish and unsigned MSIX package were generated successfully. Local MSIX SHA-256: `B5B1F28363D647621BC1C6CD05F71322B4AABB57DB31F2EDC156278CD5535056`. The package was not signed or installed; clean-machine install/upgrade/rollback UAT remains open.
 
 ## Acceptance gates still open
 
