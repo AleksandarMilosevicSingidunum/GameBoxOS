@@ -39,6 +39,11 @@ if (args.Length > 0 && string.Equals(args[0], "--live-companion-content-cancel",
     await RunLiveCompanionCancelledContentProbeAsync(args.Skip(1).ToArray());
     return;
 }
+if (args.Length > 0 && args[0].StartsWith("--msix-lifecycle-", StringComparison.OrdinalIgnoreCase))
+{
+    await RunMsixLifecycleFixtureAsync(args);
+    return;
+}
 
 var root = Path.Combine(Path.GetTempPath(), "gamebox-windows-tests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
@@ -1100,6 +1105,51 @@ static void RequireThrows<TException>(Action action, string message) where TExce
     try { action(); }
     catch (TException) { return; }
     throw new InvalidOperationException(message);
+}
+
+static async Task RunMsixLifecycleFixtureAsync(string[] args)
+{
+    if (args.Length != 2 || args[0] is not ("--msix-lifecycle-seed" or "--msix-lifecycle-verify"))
+        throw new ArgumentException("Usage: --msix-lifecycle-seed|--msix-lifecycle-verify <package-local-state-directory>");
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("The MSIX lifecycle fixture uses Windows DPAPI.");
+
+    var root = Path.GetFullPath(args[1]);
+    var library = new LibraryStore(Path.Combine(root, "windows-library.json"));
+    var pairing = new PairingProfileStore(Path.Combine(root, "paired-device.json"));
+    const string fixtureId = "release-lifecycle-fixture";
+    const string fixtureTitle = "GameBox release lifecycle fixture";
+    var expectedPairing = new PairingProfile("127.0.0.1", 65535, new string('a', 64), new string('B', 64));
+
+    if (args[0] == "--msix-lifecycle-seed")
+    {
+        Directory.CreateDirectory(root);
+        await library.SaveAsync(new[]
+        {
+            new GameEntry
+            {
+                Id = fixtureId,
+                Title = fixtureTitle,
+                Platform = "Windows",
+                ExecutablePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "notepad.exe"),
+                Favorite = true,
+                LastPlayedUtc = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero),
+            }
+        });
+        await pairing.SaveAsync(expectedPairing);
+        Console.WriteLine("Seeded the disposable library and DPAPI-protected pairing profile.");
+        return;
+    }
+
+    var games = await library.LoadAsync();
+    Require(games.Count == 1 && games[0].Id == fixtureId && games[0].Title == fixtureTitle,
+        "The populated library fixture was not preserved.");
+    Require(games[0].Favorite && GameLibrary.IsLaunchTargetAvailable(games[0]),
+        "The restored fixture must retain its favorite and available launch target.");
+    var restoredPairing = await pairing.LoadAsync();
+    Require(restoredPairing == expectedPairing,
+        "The DPAPI-protected pairing profile was not preserved and decryptable for this user.");
+    Console.WriteLine("Verified the populated library and decryptable pairing profile.");
 }
 
 static async Task RunLiveCompanionProbeAsync(string[] args)

@@ -7,6 +7,10 @@ on:
         description: Stable release tag (vMAJOR.MINOR.PATCH)
         required: true
         type: string
+      rollback_tag:
+        description: Previous signed release tag used to verify upgrade and rollback
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -24,10 +28,15 @@ jobs:
         shell: pwsh
         env:
           RELEASE_TAG: ${{ inputs.tag }}
+          ROLLBACK_TAG: ${{ inputs.rollback_tag }}
           PFX_BASE64: ${{ secrets.GAMEBOX_WINDOWS_PFX_BASE64 }}
           PFX_PASSWORD: ${{ secrets.GAMEBOX_WINDOWS_PFX_PASSWORD }}
         run: |
           if ($env:RELEASE_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'A stable vMAJOR.MINOR.PATCH tag is required.' }
+          if ($env:ROLLBACK_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'A stable rollback tag is required.' }
+          $candidate = [version]($env:RELEASE_TAG.Substring(1) + '.0')
+          $rollback = [version]($env:ROLLBACK_TAG.Substring(1) + '.0')
+          if ($candidate -le $rollback) { throw 'Candidate version must be newer than the rollback version.' }
           if ([string]::IsNullOrWhiteSpace($env:PFX_BASE64)) { throw 'GAMEBOX_WINDOWS_PFX_BASE64 is required.' }
           if ([string]::IsNullOrWhiteSpace($env:PFX_PASSWORD)) { throw 'GAMEBOX_WINDOWS_PFX_PASSWORD is required.' }
 
@@ -142,6 +151,40 @@ jobs:
       - name: Validate signed MSIX provenance
         shell: pwsh
         run: scripts/validate-windows-msix.ps1 -PackagePath artifacts/GameBoxWindows-win-x64.msix -ChecksumPath artifacts/GameBoxWindows-win-x64.msix.sha256 -ManifestPath artifacts/GameBoxWindows-win-x64.msix.manifest.json -RequireSigned
+
+      - name: Download previous signed MSIX
+        shell: pwsh
+        env:
+          ROLLBACK_TAG: ${{ inputs.rollback_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Path artifacts/rollback -Force | Out-Null
+          gh release download $env:ROLLBACK_TAG --repo $env:GITHUB_REPOSITORY --pattern 'GameBoxWindows-win-x64.msix' --pattern 'GameBoxWindows-win-x64.msix.sha256' --dir artifacts/rollback
+          $expected = (Get-Content artifacts/rollback/GameBoxWindows-win-x64.msix.sha256 -Raw).Trim().Split(' ')[0].ToLowerInvariant()
+          $actual = (Get-FileHash artifacts/rollback/GameBoxWindows-win-x64.msix -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw 'Downloaded rollback MSIX checksum does not match its published checksum.' }
+
+      - name: Verify clean install, upgrade, and rollback
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          ROLLBACK_TAG: ${{ inputs.rollback_tag }}
+          PFX_BASE64: ${{ secrets.GAMEBOX_WINDOWS_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.GAMEBOX_WINDOWS_PFX_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'gamebox-windows-uat.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
+          try {
+            scripts/test-windows-msix-lifecycle.ps1 `
+              -PreviousPackagePath artifacts/rollback/GameBoxWindows-win-x64.msix `
+              -CandidatePackagePath artifacts/GameBoxWindows-win-x64.msix `
+              -SigningCertificatePath $pfx `
+              -SigningCertificatePassword $env:PFX_PASSWORD `
+              -PreviousVersion $env:ROLLBACK_TAG `
+              -CandidateVersion $env:RELEASE_TAG
+          } finally {
+            Remove-Item -LiteralPath $pfx -Force -ErrorAction SilentlyContinue
+          }
 
       - name: Upload signed release assets
         uses: softprops/action-gh-release@v2
