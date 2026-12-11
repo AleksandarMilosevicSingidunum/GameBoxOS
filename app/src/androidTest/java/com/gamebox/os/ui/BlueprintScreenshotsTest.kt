@@ -35,15 +35,28 @@ class BlueprintScreenshotsTest {
     fun captureRealScreens() {
         awaitHomeTab()
         val hero = rule.onAllNodes(hasContentDescription("continue playing", substring = true))
-        rule.waitUntil(15_000) {
-            hero.fetchSemanticsNodes().isNotEmpty()
-        }
         if (rule.activity.resources.configuration.screenWidthDp >= 900) {
             rule.onNodeWithContentDescription("X button: Search").assertIsDisplayed()
             rule.onNodeWithContentDescription("Y button: Switch Profile").assertIsDisplayed()
         }
         capture("01-home")
-        hero.onFirst().performClick()
+        if (hero.fetchSemanticsNodes().isNotEmpty()) {
+            hero.onFirst().performClick()
+        } else {
+            // A fresh profile has no recently played game, so Home correctly has no
+            // Continue Playing hero. Open a seeded catalog item through Library.
+            val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as GameBoxApplication
+            val firstGame = app.container.gameRepository.observeGames().value.firstOrNull()
+                ?: error("Details capture requires a seeded catalog record")
+            val libraryTab = rule.onNodeWithContentDescription("Library tab")
+            runCatching { libraryTab.performScrollTo() }
+            libraryTab.performClick()
+            rule.waitUntil(5_000) {
+                rule.onAllNodes(hasContentDescription(firstGame.title, substring = true))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNode(hasContentDescription(firstGame.title, substring = true)).performClick()
+        }
         rule.waitUntil(5_000) {
             rule.onAllNodesWithText("About this game").fetchSemanticsNodes().isNotEmpty()
         }
@@ -148,8 +161,10 @@ class BlueprintScreenshotsTest {
             rule.onNodeWithContentDescription("Availability: Update").assertIsDisplayed()
             rule.onNode(hasContentDescription(target.title, substring = true)).performClick()
             rule.waitForIdle()
-            // The details action and the controller footer both expose the same label.
-            rule.onAllNodesWithText("Update").onLast().assertIsDisplayed()
+            // Update availability describes the files; it does not guarantee an
+            // update action when no approved emulator/source is configured.
+            rule.onNode(hasText("Game content · Update", substring = true))
+                .performScrollTo().assertIsDisplayed()
         } finally {
             runBlocking { repository.setInstallStateAndAwait(target.id, originalState) }
         }
@@ -281,10 +296,14 @@ class BlueprintScreenshotsTest {
         awaitHomeTab()
         if (rule.activity.resources.configuration.screenWidthDp >= 900) return
 
-        rule.onNodeWithContentDescription("Settings tab").performClick()
+        val settingsTab = rule.onNodeWithContentDescription("Settings tab")
+        runCatching { settingsTab.performScrollTo() }
+        settingsTab.performClick()
         rule.waitForIdle()
+        settingsTab.assertIsSelected()
         rule.waitUntil(5_000) {
-            rule.onAllNodesWithText("External game library").fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasText("External game library", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText("External game library").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Choose folder").performScrollTo().assertIsDisplayed()
