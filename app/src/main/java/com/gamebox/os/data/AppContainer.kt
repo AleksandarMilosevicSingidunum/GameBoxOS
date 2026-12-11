@@ -18,11 +18,13 @@ import com.gamebox.os.launch.GameLaunchController
 import com.gamebox.os.storage.DefaultSaveSafetyController
 import com.gamebox.os.storage.SaveSafetyController
 import com.gamebox.os.storage.ExternalLibraryContentStore
+import com.gamebox.os.storage.InstalledLibraryReconciler
 import com.gamebox.os.importer.AuthorizedRomImporter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -90,6 +92,24 @@ class DefaultAppContainer(context: Context) : AppContainer {
                 gameRepository.setInstallStateAndAwait(gameId, com.gamebox.os.domain.InstallState.MISSING_FILES)
             },
         ) { gameId -> database.gameDao().getById(gameId.value)?.toDomain() }
+
+        // Read the persisted value rather than the StateFlow's temporary default;
+        // the external tree may be the only copy of installed content.
+        val persistedSettings = settingsRepository.settings.first()
+        if (persistedSettings.externalLibraryUri.isNotBlank()) return@launch
+
+        // Wait for Room's first populated snapshot so seeded catalog entries are
+        // not mistaken for already-installed content during startup.
+        val games = gameRepository.observeGames().first { it.isNotEmpty() }
+        val reconciler = InstalledLibraryReconciler(applicationContext.filesDir)
+        games.forEach { game ->
+            if (reconciler.isMissing(game)) {
+                gameRepository.setInstallStateAndAwait(
+                    game.id,
+                    com.gamebox.os.domain.InstallState.MISSING_FILES,
+                )
+            }
+        }
     }
 
     override val managedSaveDiscovery = com.gamebox.os.storage.ManagedSaveDiscovery(

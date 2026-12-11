@@ -121,8 +121,10 @@ jobs:
           sha256sum "$asset" > "$asset.sha256"
           sha256sum --check "$asset.sha256"
           integration_revision="$(git -C "$RUNNER_TEMP/gamebox-nuvio" rev-parse HEAD)"
+          source_commit="$(git rev-parse HEAD)"
+          test "$source_commit" = "$GITHUB_SHA"
           patch_digest="$(find integration/nuvio -maxdepth 1 -name '*.patch' -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
-          python scripts/create-apk-manifest.py "$asset" "$RELEASE_TAG" PRODUCTION "GameBoxOS-$RELEASE_TAG-manifest.json" "$ROLLBACK_TAG" --source-commit "$GITHUB_SHA" --signing "production-keystore" --integration-revision "$integration_revision" --integration-patch-sha256 "$patch_digest"
+          python scripts/create-apk-manifest.py "$asset" "$RELEASE_TAG" PRODUCTION "GameBoxOS-$RELEASE_TAG-manifest.json" "$ROLLBACK_TAG" --source-commit "$source_commit" --signing "production-keystore" --integration-revision "$integration_revision" --integration-patch-sha256 "$patch_digest"
           test -s "GameBoxOS-$RELEASE_TAG-manifest.json"
 
       - name: Upload signed release

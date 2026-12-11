@@ -67,7 +67,8 @@ $patchTargets = @($patches | ForEach-Object {
 $managedTargets = $patchTargets + @(
     'app/src/main/AndroidManifest.xml',
     'app/src/main/res/xml/backup_rules.xml',
-    'app/src/main/res/xml/data_extraction_rules.xml'
+    'app/src/main/res/xml/data_extraction_rules.xml',
+    'app/src/gamebox/java/com/gamebox/os/storage/InstalledLibraryReconciler.kt'
 )
 $prepared = $false
 if (Test-Path -LiteralPath $statePath -PathType Leaf) {
@@ -164,6 +165,64 @@ foreach ($policyFile in @('backup_rules.xml', 'data_extraction_rules.xml')) {
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $policyTarget) | Out-Null
     Copy-Item -LiteralPath $policySource -Destination $policyTarget -Force
 }
+
+# Keep installed badges truthful after a process restart. The merged host owns
+# a separate GameBox source set, so apply this shared library check explicitly.
+$reconcilerSource = Join-Path $repoRoot 'app/src/main/java/com/gamebox/os/storage/InstalledLibraryReconciler.kt'
+$reconcilerTarget = Join-Path $Checkout 'app/src/gamebox/java/com/gamebox/os/storage/InstalledLibraryReconciler.kt'
+if (-not (Test-Path -LiteralPath $reconcilerSource -PathType Leaf)) {
+    throw "Installed library reconciliation source is missing: $reconcilerSource"
+}
+if (Test-Path -LiteralPath $reconcilerTarget -PathType Leaf) {
+    if ((Get-FileHash -LiteralPath $reconcilerSource -Algorithm SHA256).Hash -cne
+        (Get-FileHash -LiteralPath $reconcilerTarget -Algorithm SHA256).Hash) {
+        throw "Installed library reconciliation source conflicts with the prepared checkout: $reconcilerTarget"
+    }
+} else {
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $reconcilerTarget) | Out-Null
+    Copy-Item -LiteralPath $reconcilerSource -Destination $reconcilerTarget
+}
+
+$gameBoxContainer = Join-Path $Checkout 'app/src/gamebox/java/com/gamebox/os/data/AppContainer.kt'
+$containerText = [System.IO.File]::ReadAllText($gameBoxContainer)
+if (-not $containerText.Contains('import com.gamebox.os.storage.InstalledLibraryReconciler')) {
+    $containerText = $containerText.Replace(
+        'import com.gamebox.os.storage.ExternalLibraryContentStore',
+        "import com.gamebox.os.storage.ExternalLibraryContentStore`nimport com.gamebox.os.storage.InstalledLibraryReconciler"
+    )
+}
+if (-not $containerText.Contains('import kotlinx.coroutines.flow.first')) {
+    $containerText = $containerText.Replace(
+        'import kotlinx.coroutines.flow.SharingStarted',
+        "import kotlinx.coroutines.flow.SharingStarted`nimport kotlinx.coroutines.flow.first"
+    )
+}
+if (-not $containerText.Contains('val persistedSettings = settingsRepository.settings.first()')) {
+    $recoveryPattern = '(?s)(        \) \{ gameId -> database\.gameDao\(\)\.getById\(gameId\.value\)\?\.toDomain\(\) \}\r?\n)(    \})'
+    $reconciliation = @'
+$1
+
+        val persistedSettings = settingsRepository.settings.first()
+        if (persistedSettings.externalLibraryUri.isNotBlank()) return@launch
+        val games = gameRepository.observeGames().first { it.isNotEmpty() }
+        val reconciler = InstalledLibraryReconciler(applicationContext.filesDir)
+        games.forEach { game ->
+            if (reconciler.isMissing(game)) {
+                gameRepository.setInstallStateAndAwait(
+                    game.id,
+                    com.gamebox.os.domain.InstallState.MISSING_FILES,
+                )
+            }
+        }
+$2
+'@
+    $updatedContainerText = [regex]::Replace($containerText, $recoveryPattern, $reconciliation, 1)
+    if ($updatedContainerText -ceq $containerText) {
+        throw 'Could not add installed-content reconciliation to the merged GameBox app container.'
+    }
+    $containerText = $updatedContainerText
+}
+[System.IO.File]::WriteAllText($gameBoxContainer, $containerText)
 
 # The metadata fixture includes Galaxy Patrol, and GameBox's authorized-homebrew
 # installer reads the matching MIT demo ROM from this asset path.
@@ -292,6 +351,19 @@ try {
         }
     }
     if ($RunGameBoxTests) {
+        # GameBox has its own source tree and test configuration. Run its full
+        # suite from the checked-out project root before running host tests;
+        # the upstream checkout does not contain these project-owned sources.
+        $gameBoxWrapper = if ($IsWindows) { Join-Path $repoRoot 'gradlew.bat' } else { Join-Path $repoRoot 'gradlew' }
+        Push-Location $repoRoot
+        try {
+            & $gameBoxWrapper --no-daemon testDebugUnitTest
+            $gameBoxTestExitCode = $LASTEXITCODE
+        } finally {
+            Pop-Location
+        }
+        if ($gameBoxTestExitCode -ne 0) { throw 'GameBox unit tests failed.' }
+
         $gradleArgs += @(
             ':app:testFullDebugUnitTest',
             '--tests', 'com.nuvio.tv.core.launcher.AccessibilityWatchdogBackoffTest',
