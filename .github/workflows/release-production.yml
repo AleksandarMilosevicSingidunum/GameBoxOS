@@ -61,6 +61,7 @@ jobs:
           git ls-remote --exit-code --tags origin "refs/tags/$ROLLBACK_TAG" >/dev/null
 
       - name: Calculate and test Android version code
+        id: android_versions
         shell: bash
         run: |
           python -m unittest scripts/test_android_version_code.py scripts/test_create_apk_manifest.py
@@ -71,6 +72,8 @@ jobs:
             exit 1
           fi
           echo "GAMEBOX_VERSION_CODE=$version_code" >> "$GITHUB_ENV"
+          echo "candidate_version_code=$version_code" >> "$GITHUB_OUTPUT"
+          echo "rollback_version_code=$rollback_version_code" >> "$GITHUB_OUTPUT"
           echo "Android versionCode: $version_code (rollback: $rollback_version_code)"
 
       - uses: actions/setup-java@v5
@@ -133,9 +136,11 @@ jobs:
           test -s "GameBoxOS-$RELEASE_TAG-manifest.json"
 
       - name: Download and verify the previous signed release
+        id: previous_release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_ROLLBACK_VERSION_CODE: ${{ steps.android_versions.outputs.rollback_version_code }}
         run: |
           previous_dir="$RUNNER_TEMP/previous"
           mkdir -p "$previous_dir"
@@ -156,13 +161,14 @@ jobs:
           read -r previous_package previous_code <<< "$previous_info"
           read -r candidate_package candidate_code <<< "$candidate_info"
           [[ "$previous_package" == com.gamebox.os && "$candidate_package" == com.gamebox.os ]]
+          [[ "$previous_code" == "$EXPECTED_ROLLBACK_VERSION_CODE" ]]
           [[ "$candidate_code" -gt "$previous_code" ]]
           signer() { "$build_tools/apksigner" verify --print-certs "$1" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1; }
           previous_signer="$(signer "$previous")"
           candidate_signer="$(signer "$candidate")"
           [[ -n "$previous_signer" && "$previous_signer" == "$candidate_signer" ]]
-          echo "PREVIOUS_APK=$previous" >> "$GITHUB_ENV"
-          echo "PREVIOUS_VERSION_CODE=$previous_code" >> "$GITHUB_ENV"
+          echo "apk_path=$previous" >> "$GITHUB_OUTPUT"
+          echo "version_code=$previous_code" >> "$GITHUB_OUTPUT"
           echo "Candidate upgrade: $previous_code -> $candidate_code; signer $candidate_signer"
 
       - name: Enable KVM for Android rollback acceptance
@@ -174,10 +180,10 @@ jobs:
       - name: Verify clean install, upgrade, and Android rollback
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          PREVIOUS_APK: ${{ env.PREVIOUS_APK }}
+          PREVIOUS_APK: ${{ steps.previous_release.outputs.apk_path }}
           CANDIDATE_APK: GameBoxOS-${{ inputs.tag }}.apk
-          PREVIOUS_VERSION_CODE: ${{ env.PREVIOUS_VERSION_CODE }}
-          CANDIDATE_VERSION_CODE: ${{ env.GAMEBOX_VERSION_CODE }}
+          PREVIOUS_VERSION_CODE: ${{ steps.previous_release.outputs.version_code }}
+          CANDIDATE_VERSION_CODE: ${{ steps.android_versions.outputs.candidate_version_code }}
         with:
           api-level: 35
           target: google_apis
@@ -208,16 +214,36 @@ jobs:
               if grep -q 'FATAL EXCEPTION' <<< "$runtime_log"; then printf '%s\n' "$runtime_log"; exit 1; fi
             }
             adb wait-for-device
+
+            # Check a clean install of the exact signed candidate first.
+            adb install "$CANDIDATE_APK"
+            assert_version "$CANDIDATE_VERSION_CODE"
+            launch_and_check
+            adb uninstall "$package"
+
+            # Seed the prior package's app-private catalog before the update so
+            # Android's rollback snapshot covers existing application data.
             adb install "$PREVIOUS_APK"
             assert_version "$PREVIOUS_VERSION_CODE"
             launch_and_check
 
-            adb install --enable-rollback "$CANDIDATE_APK"
+            adb install -r --enable-rollback "$CANDIDATE_APK"
             assert_version "$CANDIDATE_VERSION_CODE"
             launch_and_check
             rollback_state="$(adb shell dumpsys rollback)"
-            grep -q 'available' <<< "$rollback_state"
-            grep -q "$package" <<< "$rollback_state"
+            ROLLBACK_STATE="$rollback_state" python - "$package" "$CANDIDATE_VERSION_CODE" "$PREVIOUS_VERSION_CODE" <<'PY'
+            import os
+            import re
+            import sys
+
+            package, candidate, previous = sys.argv[1:]
+            records = re.split(r"(?m)^\s*\d+:\s*$", os.environ["ROLLBACK_STATE"])
+            expected = re.compile(
+                rf"(?m)^\s*{re.escape(package)}\s+{re.escape(candidate)}\s*->\s*{re.escape(previous)}(?:\s|\[|$)"
+            )
+            if not any("-state: available" in record.lower() and expected.search(record) for record in records):
+                raise SystemExit("No available Android rollback record matches the GameBox version transition.")
+            PY
 
             adb shell pm rollback-app "$package"
             for attempt in $(seq 1 30); do

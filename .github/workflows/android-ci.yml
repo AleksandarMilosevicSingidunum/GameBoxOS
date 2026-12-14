@@ -84,7 +84,7 @@ jobs:
           retention-days: 14
 
       - name: Build debug APK and instrumentation test APK
-        run: timeout 15m bash ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+        run: timeout 15m bash ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest --stacktrace
 
       - name: Record APK checksum
         run: |
